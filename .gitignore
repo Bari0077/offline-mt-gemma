@@ -47,3 +47,8 @@ results/**/*.jsonl
 results/**/*.tsv
 results/**/*.txt
 results/**/*.hyp.txt
+# ...but the DoE subset hash is not FLORES text and must be committed
+!results/doe/subset_sha256.txt
+
+# M2 plan PDF names team members: keep local only
+docs/SE4DL_M2_Plan.pdf
