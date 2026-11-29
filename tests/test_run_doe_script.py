@@ -22,7 +22,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """The run_doe module, run in a temporary folder with a 64-example subset and the fake child."""
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "doe.yaml"
-    config.write_text((REPO / "configs/doe.yaml").read_text().replace("pairs_per_lp: 4000", "pairs_per_lp: 16"))
+    config.write_text((REPO / "configs/doe.yaml").read_text().replace("pairs_per_lp: 3200", "pairs_per_lp: 16"))
     cfg = load_doe_config(config)
     train = tmp_path / cfg.train_file
     train.parent.mkdir(parents=True)
@@ -95,3 +95,10 @@ def test_subset_checks(cli, tmp_path: Path) -> None:
     train.unlink()
     with pytest.raises(SystemExit, match="make_subset"):
         cli.main(["--config", cli.config, "--dry-run"])
+
+
+def test_timeout_from_config_and_override(cli, capsys) -> None:
+    assert cli.main(["--config", cli.config, "--dry-run"]) == 0
+    assert "timeout=120 min" in capsys.readouterr().out
+    assert cli.main(["--config", cli.config, "--dry-run", "--timeout-min", "7"]) == 0
+    assert "timeout=7 min" in capsys.readouterr().out

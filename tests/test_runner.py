@@ -149,7 +149,7 @@ def test_metrics_json_matches_results_schema(h: Harness) -> None:
     assert list(row) == RESULT_COLUMNS
     for c in METRIC_COLUMNS:
         assert row[c] == ("" if metrics[c] is None else str(metrics[c]))   # csv writes None as ""
-    assert row["total_steps"] == "10" and row["n_train_examples"] == "16000"
+    assert row["total_steps"] == "10" and row["n_train_examples"] == "12800"
     assert float(row["copy_rate_es_en"]) == 1.0 and float(row["copy_rate_en_es"]) == 0.0
 
 
@@ -185,3 +185,15 @@ def test_csv_schema_drift_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="columns differ"):
         append_csv(path, {"a": 1, "b": 2}, ["a", "b"])
 
+
+
+def test_timeout_defaults_to_config(h: Harness) -> None:
+    ctx = Context(cfg=h.cfg, mode=h.mode, git_sha="abc123")
+    assert ctx.timeout_seconds == h.cfg.timeout_min * 60 == 120 * 60
+    assert Context(cfg=h.cfg, mode=h.mode, git_sha="abc123", timeout_s=5).timeout_seconds == 5
+
+
+def test_swap_columns_reach_results_csv(h: Harness) -> None:
+    assert h.run(rows=h.rows[:1]) == []
+    row = h.results()[0]
+    assert {"swap_start_mb", "swap_end_mb"} <= set(row)

@@ -119,7 +119,7 @@ def test_make_subset_script(fake_sft_full: Dataset, run_script, monkeypatch, tmp
     fake_sft_full.save_to_disk(str(tmp_path / "data" / "sft_full" / "train"))
     config = tmp_path / "doe.yaml"
     config.write_text((REPO / "configs" / "doe.yaml").read_text()
-                      .replace("pairs_per_lp: 4000", "pairs_per_lp: 16"))
+                      .replace("pairs_per_lp: 3200", "pairs_per_lp: 16"))
     monkeypatch.chdir(tmp_path)
     run_script(SCRIPTS / "make_subset.py", ["--config", str(config)])
 

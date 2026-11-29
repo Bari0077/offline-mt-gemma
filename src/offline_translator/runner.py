@@ -24,7 +24,6 @@ from offline_translator.doe import (FAILURE_COLUMNS, METRIC_COLUMNS, RESULT_COLU
 from offline_translator.runspec import ChildSpec
 
 CHILD_CMD = [sys.executable, "-m", "offline_translator.doe_child"]
-TIMEOUT_S = 90 * 60
 MAX_RETRIES = 2
 SOURCE_PATHS = ["src", "scripts", "configs", "pyproject.toml", "uv.lock"]   # code-freeze check
 
@@ -144,10 +143,14 @@ class Context:
     mode: Mode
     git_sha: str
     child_cmd: list[str] = field(default_factory=lambda: list(CHILD_CMD))
-    timeout_s: float = TIMEOUT_S
+    timeout_s: float | None = None          # None = runner.timeout_min from configs/doe.yaml
     max_retries: int = MAX_RETRIES
     mlflow_logger: Callable[[dict[str, Any]], None] | None = None
     out: Callable[[str], None] = print
+
+    @property
+    def timeout_seconds(self) -> float:
+        return self.timeout_s if self.timeout_s is not None else self.cfg.timeout_min * 60
 
 
 def next_attempt(ctx: Context, run_id: str) -> int:
@@ -174,7 +177,7 @@ def run_attempt(ctx: Context, row: DesignRow, attempt: int) -> Attempt:
     log_path = attempt_dir / "child.log"
 
     started, t0 = now_iso(), time.time()
-    code, timed_out = launch_child(ctx.child_cmd, spec_path, log_path, ctx.timeout_s)
+    code, timed_out = launch_child(ctx.child_cmd, spec_path, log_path, ctx.timeout_seconds)
     seconds, finished = time.time() - t0, now_iso()
     if timed_out:
         return Attempt("timeout", None, seconds, started, finished, log_path)

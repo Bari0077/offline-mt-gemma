@@ -9,7 +9,10 @@ from pathlib import Path
 import pytest
 
 from offline_translator.doe import METRIC_COLUMNS
-from offline_translator.doe_child import detect_divergence, finalize_adapter, run_child
+import subprocess
+
+from offline_translator.doe_child import (detect_divergence, finalize_adapter, parse_swapusage,
+                                          run_child, swap_used_mb)
 from offline_translator.evaluation import DevResult, DirectionScore
 from offline_translator.runspec import ChildSpec, TrainOutcome
 
@@ -134,3 +137,56 @@ def test_doe_training_settings(tmp_path: Path, batch: int, accum: int) -> None:
     assert (c["learning_rate"], c["warmup_steps"], c["lr_scheduler_type"], c["seed"]) == (1e-3, 0.1, "cosine", 3)
     assert (c["eval_strategy"], c["save_strategy"], c["report_to"]) == ("no", "no", [])
     assert (c["num_train_epochs"], c["max_steps"], c["bf16"], c["max_length"]) == (1.0, -1, False, 256)
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("total = 3072.00M  used = 1426.62M  free = 1645.38M  (encrypted)", 1426.6),
+    ("total = 4096.00M  used = 1.50G  free = 2.50G  (encrypted)", 1536.0),
+    ("total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)", 0.0),
+    ("vm.swapusage: total = 1024.00M  used = 512.00K  free = 1023.50M", 0.5),
+    ("unknown oid 'vm.swapusage'", None),
+])
+def test_parse_swapusage(text: str, expected: float | None) -> None:
+    assert parse_swapusage(text) == expected
+
+
+def test_swap_used_mb_with_mocked_sysctl() -> None:
+    calls = []
+
+    def ok(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="total = 2048.00M  used = 300.25M  free = 1747.75M\n")
+
+    def missing(cmd, **kwargs):
+        raise FileNotFoundError("sysctl")
+
+    def fails(cmd, **kwargs):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    assert swap_used_mb(ok) == 300.2 and calls == [["sysctl", "-n", "vm.swapusage"]]
+    assert swap_used_mb(missing) is None
+    assert swap_used_mb(fails) is None
+
+
+def test_swap_recorded_at_start_and_end(tmp_path: Path) -> None:
+    spec = make_spec(tmp_path)
+    order: list[str] = []
+    readings = iter([100.0, 1500.0])
+
+    def swap() -> float:
+        order.append("swap")
+        return next(readings)
+
+    def train(s: ChildSpec) -> TrainOutcome:
+        order.append("train")
+        return fake_train([3.0, 2.0], 1.8)(s)
+
+    def evaluate(s, a, d) -> DevResult:
+        order.append("eval")
+        return scores()
+
+    metrics = run_child(spec, train, evaluate, swap_fn=swap)
+    assert order == ["swap", "train", "eval", "swap"]
+    assert (metrics["swap_start_mb"], metrics["swap_end_mb"]) == (100.0, 1500.0)
+    on_disk = json.loads(Path(spec.metrics_path).read_text())
+    assert (on_disk["swap_start_mb"], on_disk["swap_end_mb"]) == (100.0, 1500.0)

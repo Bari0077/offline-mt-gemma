@@ -16,7 +16,9 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 import json
 import math
 import resource
+import re
 import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -32,6 +34,7 @@ PACKAGES = ["torch", "transformers", "trl", "peft", "accelerate", "datasets", "s
 
 TrainFn = Callable[[ChildSpec], TrainOutcome]
 EvalFn = Callable[[ChildSpec, Path, bool], DevResult]
+SwapFn = Callable[[], float | None]
 
 
 def _finite(value: Any) -> bool:
@@ -65,6 +68,25 @@ def peak_rss_mb() -> float:
     return round(rss / 2**20 if sys.platform == "darwin" else rss / 2**10, 1)
 
 
+_SWAP_USED = re.compile(r"used\s*=\s*([\d.]+)([KMG])")
+_TO_MB = {"K": 1 / 1024, "M": 1.0, "G": 1024.0}
+
+
+def parse_swapusage(text: str) -> float | None:
+    """`total = 3072.00M  used = 1426.62M  free = ...` (macOS `sysctl -n vm.swapusage`) -> 1426.6."""
+    m = _SWAP_USED.search(text)
+    return round(float(m.group(1)) * _TO_MB[m.group(2)], 1) if m else None
+
+
+def swap_used_mb(run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> float | None:
+    """Swap in use on the machine (MB), a covariate for slow runs; None if it cannot be read."""
+    try:
+        out = run(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True, timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_swapusage(out.stdout)
+
+
 def package_versions() -> dict[str, str]:
     out = {}
     for name in PACKAGES:
@@ -89,7 +111,9 @@ def write_json_atomic(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def run_child(spec: ChildSpec, train_fn: TrainFn, eval_fn: EvalFn) -> dict[str, Any]:
+def run_child(spec: ChildSpec, train_fn: TrainFn, eval_fn: EvalFn,
+              swap_fn: SwapFn = swap_used_mb) -> dict[str, Any]:
+    swap_start = swap_fn()
     outcome = train_fn(spec)
     diverged, reason = detect_divergence(outcome.log_history, outcome.val_loss)
     if diverged:
@@ -116,6 +140,8 @@ def run_child(spec: ChildSpec, train_fn: TrainFn, eval_fn: EvalFn) -> dict[str, 
         "load_seconds": round(outcome.first_step_at - spec.spawned_at, 2),
         "peak_rss_mb": peak_rss_mb(),
         "mps_driver_peak_mb": outcome.mps_driver_peak_mb,
+        "swap_start_mb": swap_start,          # child start, before the model is loaded
+        "swap_end_mb": swap_fn(),             # after dev evaluation
         "diverged": diverged,
         "divergence_reason": reason,
         "failed_directions": dev.failed_directions,

@@ -11,13 +11,16 @@ design:
 data:
   source: data/sft_full/train                   # M1-cleaned, decontaminated OPUS-100 (en->X examples are used)
   validation: data/sft_full/validation          # 1,000 M1 validation examples (val loss only)
-  pairs_per_lp: 4000                            # candidates 3200 / 4000 / 4800 / 6400 / 8000 (multiple of 16)
+  pairs_per_lp: 3200                            # 12,800 examples; chosen from the smoke-test table (M2_PLAN)
   subset_seed: 0
   train_file: data/doe_train.jsonl
   sha256_file: results/doe/subset_sha256.txt
 
 output:
   design_csv: results/doe/design.csv
+
+runner:
+  timeout_min: 120                              # per child process; a timed-out attempt is a failure and retried
 
 fixed:                                          # contextual variables (used by the runner in stage D)
   model_id: google/gemma-3-270m-it

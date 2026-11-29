@@ -32,6 +32,7 @@ class DoeConfig:
     train_file: str
     sha256_file: str
     design_csv: str
+    timeout_min: float
     fixed: dict[str, Any]
 
     def __post_init__(self) -> None:
@@ -42,6 +43,8 @@ class DoeConfig:
             values = getattr(self, name)
             if not values or len(set(values)) != len(values):
                 raise ValueError(f"{name} must be non-empty and without duplicates")
+        if self.timeout_min <= 0:
+            raise ValueError(f"runner.timeout_min must be positive, got {self.timeout_min}")
 
     @property
     def n_train_examples(self) -> int:
@@ -68,6 +71,7 @@ def load_doe_config(path: str | Path = "configs/doe.yaml") -> DoeConfig:
         train_file=data["train_file"],
         sha256_file=data["sha256_file"],
         design_csv=raw["output"]["design_csv"],
+        timeout_min=float(raw["runner"]["timeout_min"]),
         fixed=dict(raw.get("fixed", {})),
     )
 
@@ -161,7 +165,8 @@ def parse_config_arg(text: str) -> tuple[float, int]:
 
 # --------------------------------------------------------------------------- results schema
 METRIC_COLUMNS = [*SCORE_COLUMNS, "val_loss", "sec_per_step", "train_seconds", "eval_seconds",
-                  "val_seconds", "load_seconds", "peak_rss_mb", "mps_driver_peak_mb", "diverged"]
+                  "val_seconds", "load_seconds", "peak_rss_mb", "mps_driver_peak_mb",
+                  "swap_start_mb", "swap_end_mb", "diverged"]
 RESULT_COLUMNS = ["run_id", "block", "seed", "global_order", "lr", "effective_batch", "grad_accum",
                   "n_train_examples", "total_steps", *METRIC_COLUMNS,
                   "attempt", "started_at", "finished_at", "git_sha", "status"]

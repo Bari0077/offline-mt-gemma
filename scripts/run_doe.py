@@ -77,7 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS, metavar="LR:BATCH",
                    help="smoke / dry-run configurations (default: 1e-3:16 1e-3:64)")
     p.add_argument("--only", default=None, metavar="RUN_ID", help="run one design row only")
-    p.add_argument("--timeout-min", type=float, default=90.0)
+    p.add_argument("--timeout-min", type=float, default=None,
+                   help="override runner.timeout_min from the config (default: config value)")
     p.add_argument("--max-retries", type=int, default=2)
     p.add_argument("--allow-dirty", action="store_true",
                    help="run the design although src/, scripts/ or configs/ have uncommitted changes")
@@ -106,9 +107,10 @@ def main(argv: list[str] | None = None) -> int:
             mode.results_csv.unlink(missing_ok=True)
             mode.failures_csv.unlink(missing_ok=True)
 
-    print(f"mode={mode_name}  runs={len(rows)}  git={sha}  timeout={args.timeout_min:g} min  "
+    timeout_min = args.timeout_min if args.timeout_min is not None else cfg.timeout_min
+    print(f"mode={mode_name}  runs={len(rows)}  git={sha}  timeout={timeout_min:g} min  "
           f"retries={args.max_retries}  results={mode.results_csv}  mlflow={mode.experiment}")
-    ctx = Context(cfg=cfg, mode=mode, git_sha=sha, timeout_s=args.timeout_min * 60,
+    ctx = Context(cfg=cfg, mode=mode, git_sha=sha, timeout_s=timeout_min * 60,
                   max_retries=args.max_retries, mlflow_logger=log_to_mlflow)
     missing = run_rows(ctx, rows)
     if mode_name == "smoke":

@@ -1,0 +1,3 @@
+system,n_per_direction,chrf_en_es,chrf_es_en,chrf_en_fr,chrf_fr_en,chrf_mean,bleu_en_es,bleu_es_en,bleu_en_fr,bleu_fr_en,bleu_mean,copy_rate_en_es,copy_rate_es_en,copy_rate_en_fr,copy_rate_fr_en,copy_rate_mean,eval_seconds,chrf_signature,bleu_signature
+gemma_zeroshot,997,20.913,42.8256,22.5575,47.7945,33.5227,2.9368,16.2403,3.9619,23.6161,11.6888,0.7011,0.1314,0.679,0.1444,0.414,460.9,nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0,nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0
+opus_mt_marian,997,52.5612,56.3398,67.7957,65.8877,60.6461,26.5662,27.9664,47.6365,42.9792,36.2871,0.0,0.0,0.0,0.0,0.0,308.0,nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0,nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0

@@ -7,10 +7,17 @@ The spec is `docs/M2_PLAN.md` (rationale: `docs/SE4DL_M2_Plan.pdf`, local only, 
 ## Jobs: never start them
 **YOU NEVER START TRAINING, EVALUATION, SMOKE TESTS OR ANY OTHER JOB THAT LOADS A MODEL OR TAKES MORE THAN A FEW MINUTES.**
 - You may only run `uv run pytest` (tests must never load real models or datasets from the Hub) and quick checks
-  (reading files, `git`, small scripts that finish in seconds and load no model).
+  (reading files, read-only `git`, small scripts that finish in seconds and load no model).
 - Whenever something has to be run (a 50-step check, smoke test, baselines, the experiment, an evaluation),
   print the exact command, e.g. `uv run python scripts/run_doe.py --smoke ...`, and say what to look at afterwards.
   The user starts it in tmux in a separate Terminal window.
+
+## Git: never change history or the remote
+**YOU NEVER RUN `git commit`, `git push`, `git tag`, `git rebase` OR ANY OTHER COMMAND THAT CHANGES GIT HISTORY OR THE REMOTE.**
+The user does all of it. Read-only git (`status`, `diff`, `log`, `show`) is fine. At the end of a stage, give the
+exact `git add` and `git commit -m` commands in the COMPACT REPORT instead.
+- Commit messages: one line, imperative. Never add `Co-Authored-By`, `Claude-Session`, any mention of Claude or AI,
+  or any other attribution line. If a tool or setting would add one, tell the user instead of committing.
 
 ## Hard rules
 - Use `uv` for everything (`uv run ...`, `uv add ...`, `uv add --dev ...`). `uv.lock` is the source of truth.
@@ -32,12 +39,12 @@ The spec is `docs/M2_PLAN.md` (rationale: `docs/SE4DL_M2_Plan.pdf`, local only, 
 
 ## Workflow
 - Work in the stages agreed with the user; stop after each stage, show the diff and wait for approval.
-- Run `uv run pytest` before every commit.
+- Run `uv run pytest` before handing a stage over (the user commits).
 - At the end of every stage, after the detailed explanation, add a block titled **COMPACT REPORT** in ONE code block,
-  at most 15 lines, so the user can copy it as it is. Fixed lines, facts only, no explanations,
+  at most 17 lines, so the user can copy it as it is. Fixed lines, facts only, no explanations,
   no numbers the user did not ask for:
   ```
-  STAGE: letter, commit hash
+  STAGE: letter, base commit (HEAD before the stage; the user commits)
   CHANGED: files, new or modified
   TESTS: N passed, M failed, K skipped (and why), the command
   MODEL LOADED BY CLAUDE: no (anything run that loads a model; must always be "no")
@@ -47,4 +54,6 @@ The spec is `docs/M2_PLAN.md` (rationale: `docs/SE4DL_M2_Plan.pdf`, local only, 
   COMMANDS FOR ME TO RUN: exact commands, or none
   WHAT I SHOULD CHECK: at most 3 points
   RISKS: at most 3 points
+  COMMIT: git add <exact files>
+  COMMIT MESSAGE: git commit -m "<one line, imperative>"
   ```

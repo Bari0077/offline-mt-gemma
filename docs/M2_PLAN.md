@@ -36,7 +36,8 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
 - LoRA: r=16, alpha=32, dropout=0.05, target all linear layers (q,k,v,o,gate,up,down), embeddings frozen.
 - Optimiser AdamW (library defaults for betas/eps/weight decay; log them), cosine schedule, **warm-up 10 % of the steps**
   (transformers 5.20 has no `warmup_ratio`; `warmup_steps=0.1` means `ceil(0.1 * total_steps)`, i.e. 100 / 50 / 25
-  steps at batch 16 / 32 / 64 and 16,000 examples; a test checks this on the real scheduler).
+  steps at batch 16 / 32 / 64 and 16,000 examples, 80 / 40 / 20 at the chosen 12,800; a test checks this on the
+  real scheduler).
 - 1 epoch over the fixed DoE training subset; max length 256; per-device batch 4.
 - **No evaluation and no checkpoints during training**; validation loss computed once at the end on the
   M1 validation set `data/sft_full/validation` (1,000 cleaned OPUS-100 examples, 250 pairs per language pair
@@ -52,7 +53,8 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
   so devtest is never downloaded, prepared or read. M1's `run_eval.py` keeps its behaviour unchanged.
 
 ## Training size (`pairs_per_lp` in `configs/doe.yaml`)
-- Default `pairs_per_lp: 4000` → 4 × 4,000 = **16,000 examples** (each pair used in both directions).
+- **Chosen: `pairs_per_lp: 3200` → 4 × 3,200 = 12,800 examples** (each pair used in both directions; see the
+  decision log after the smoke test). The smoke test ran at the earlier default `pairs_per_lp: 4000` (16,000).
 - Candidate sizes (all divisible by 64): `12800, 16000, 19200, 25600, 32000` (`pairs_per_lp` 3200 … 8000).
 - Chosen **once by the user** after the smoke test, then frozen for all 45 runs. Nothing is picked automatically.
   The smoke test prints, for every candidate size, the predicted time per run and the predicted total hours for
@@ -77,7 +79,7 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
 3. `scripts/make_design.py` — write `results/doe/design.csv`
    (`run_id, block, order_in_block, global_order, lr, effective_batch, grad_accum, seed`).
 4. `scripts/run_doe.py` — the parent only orchestrates. Loop over `design.csv` in `global_order`; skip `run_id`s
-   already in `results/doe/results.csv`. Each run is a **child process** (timeout 90 min) that does
+   already in `results/doe/results.csv`. Each run is a **child process** (timeout `runner.timeout_min` in `configs/doe.yaml`, 120 min) that does
    train → val loss → full-dev eval (4 directions) → writes a metrics file → saves the adapter to
    `runs/doe/<run_id>/` (only after evaluation succeeded; every adapter is kept, gitignored).
    The parent appends the CSV row and the MLflow run (experiment `m2-doe`, tags: run_id, lr, batch, block,
@@ -101,13 +103,21 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
 chrf_en_es, chrf_es_en, chrf_en_fr, chrf_fr_en, chrf_mean, bleu_en_es, bleu_es_en, bleu_en_fr, bleu_fr_en, bleu_mean,
 copy_rate_en_es, copy_rate_es_en, copy_rate_en_fr, copy_rate_fr_en, copy_rate_mean,
 val_loss, sec_per_step, train_seconds, eval_seconds, val_seconds, load_seconds, peak_rss_mb, mps_driver_peak_mb,
-diverged, attempt, started_at, finished_at, git_sha, status`
+swap_start_mb, swap_end_mb, diverged, attempt, started_at, finished_at, git_sha, status`
+(`swap_start_mb`, `swap_end_mb` added after the smoke test; `results/doe/smoke.csv` has the stage-D columns.)
 
 Superseded column list from before stage D:
 `run_id, block, global_order, lr, effective_batch, grad_accum, n_train_examples, total_steps,
 chrf_en_es, chrf_es_en, chrf_en_fr, chrf_fr_en, chrf_mean, bleu_en_es, bleu_es_en, bleu_en_fr, bleu_fr_en, bleu_mean,
 copy_rate_en_es, copy_rate_es_en, copy_rate_en_fr, copy_rate_fr_en, copy_rate_mean,
 val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, git_sha, status`
+
+## Internal validity
+- Speed differences between runs come from memory pressure on an 18 GB machine (unified memory shared by MPS and
+  the OS; swap in use). Training time (`train_seconds`, `sec_per_step`) is a **secondary** response only;
+  chrF++ (Y) is not affected by speed: the computation is the same, only slower. `swap_start_mb` / `swap_end_mb`
+  are logged per run as a covariate to explain slow runs. The experiment runs with the Mac left alone after a
+  restart.
 
 ## Code freeze
 - The experiment runs from git tag `m2-doe-v1`. If a bug is found after the tag: fix it, create a new tag
@@ -149,7 +159,7 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
 - Subset built from `data/sft_full/train` (en→X examples + reversal), seed 0, equal pairs for en-es and en-fr; M1 cleaning not re-run, FLORES never read for it.
 - Validation loss on the 1,000 M1 validation examples (`data/sft_full/validation`).
 - Copy rate = normalised output equals normalised source; per direction + mean (M1 had no such function).
-- One child process per run (90-min timeout); results/MLflow written by the parent only on success; failed runs retried up to 2 times; warning if any of the 45 is missing.
+- One child process per run (90-min timeout; superseded: 120 min, see the log after the smoke test); results/MLflow written by the parent only on success; failed runs retried up to 2 times; warning if any of the 45 is missing.
 - Every adapter kept in `runs/doe/<run_id>/`, saved only after evaluation succeeded.
 - Tukey with the GLM error variance (blocks included), studentized range distribution.
 - Fallback size 12,800 (`pairs_per_lp: 3200`) replaces 12,000; size chosen by the user from the smoke-test table.
@@ -191,3 +201,21 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
   design mode also requires `design.csv` = `make_design(configs/doe.yaml)`, no uncommitted changes in
   src/, scripts/, configs/ (unless `--allow-dirty`), and refuses to append to a results file from another git SHA.
 - Baselines: `eval_baselines.py` → `results/baselines/dev.csv` (systems `gemma_zeroshot`, `opus_mt_marian`).
+
+## Decision log (2026-11-29, after the smoke test)
+- Commit hashes after the user's history rewrite: stage A `baf82ab`, B `af7f423`, C `a054739`, D `a3bf9c0`.
+  Hashes in earlier chat reports are outdated; the M1 reference commit `9b6089d` is unchanged.
+- Smoke test (git `a3bf9c0`, 16,000 examples, lr 1e-3, seed 99): no divergence at batch 16 or 64.
+  Training 0.128 s per example at batch 16 and 0.222 s at batch 64; validation loss + dev evaluation about
+  9–10 min per run; peak MPS memory 12.4 GB (batch 16) and 15.5 GB (batch 64).
+- Training size: **12,800 examples (`pairs_per_lp: 3200`)** by the rule above (predicted run time at 16,000
+  above 50 min). Subset and `subset_sha256.txt` regenerated; `design.csv` does not depend on the size.
+- Batch-64 slowdown, diagnosis: the Mac has 18 GB RAM; the batch-64 smoke run peaked at 15.5 GB MPS memory,
+  1.5 GB of swap was in use afterwards, and the machine was in use during the run. Time per step rose from about
+  8–9 s to about 20 s between steps 25 and 241. Most likely memory pressure plus interactive use; the cause is not
+  isolated. The experiment runs with the Mac left alone after a restart.
+- Per-run timeout is `runner.timeout_min` in `configs/doe.yaml`, now **120 min** (was 90, hard-coded): a slow but
+  valid batch-64 run must not be killed and retried. `run_doe.py --timeout-min` still overrides it.
+- Swap in use (MB, from `sysctl -n vm.swapusage`) is recorded at the start of the child (before the model is
+  loaded) and after dev evaluation: new columns `swap_start_mb`, `swap_end_mb` in `results.csv` and `metrics.json`
+  (empty if it cannot be read). The new schema means an old `smoke.csv` cannot be appended to.

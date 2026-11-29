@@ -28,7 +28,8 @@ def test_config_matches_spec(cfg) -> None:
     assert cfg.effective_batches == (16, 32, 64)
     assert cfg.blocks == (1, 2, 3, 4, 5)
     assert (cfg.rng_seed, cfg.smoke_seed, cfg.subset_seed) == (2026, 99, 0)
-    assert cfg.pairs_per_lp == 4000 and cfg.n_train_examples == 16_000
+    assert cfg.pairs_per_lp == 3200 and cfg.n_train_examples == 12_800      # chosen after the smoke test
+    assert cfg.timeout_min == 120
     assert cfg.source == "data/sft_full/train"
     assert cfg.validation == "data/sft_full/validation"
     assert (cfg.train_file, cfg.sha256_file, cfg.design_csv) == (
@@ -39,6 +40,19 @@ def test_lr_written_as_string_is_rejected(tmp_path: Path) -> None:
     bad = tmp_path / "doe.yaml"
     bad.write_text(CONFIG.read_text().replace("1.0e-4,", "1e-4,"))
     with pytest.raises(ValueError, match="1.0e-4"):
+        load_doe_config(bad)
+
+
+@pytest.mark.parametrize("minutes", [0, -5])
+def test_bad_timeout_rejected(cfg, minutes: float) -> None:
+    with pytest.raises(ValueError, match="timeout_min"):
+        replace(cfg, timeout_min=minutes)
+
+
+def test_timeout_is_required(tmp_path: Path) -> None:
+    bad = tmp_path / "doe.yaml"
+    bad.write_text(CONFIG.read_text().replace("timeout_min:", "timeout_minutes:"))
+    with pytest.raises(KeyError):
         load_doe_config(bad)
 
 
@@ -78,7 +92,7 @@ def test_blocks_run_in_order_and_seed_equals_block(cfg) -> None:
     assert all(r.run.seed == r.run.block for r in rows)
 
 
-@pytest.mark.parametrize("batch,accum,steps", [(16, 4, 1000), (32, 8, 500), (64, 16, 250)])
+@pytest.mark.parametrize("batch,accum,steps", [(16, 4, 800), (32, 8, 400), (64, 16, 200)])
 def test_grad_accum_and_total_steps_every_level(cfg, batch: int, accum: int, steps: int) -> None:
     runs = [r.run for r in make_design(cfg) if r.run.effective_batch == batch]
     assert len(runs) == 15
