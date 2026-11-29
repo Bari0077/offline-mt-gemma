@@ -35,7 +35,8 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
 - Base model `google/gemma-3-270m-it` (log the revision hash).
 - LoRA: r=16, alpha=32, dropout=0.05, target all linear layers (q,k,v,o,gate,up,down), embeddings frozen.
 - Optimiser AdamW (library defaults for betas/eps/weight decay; log them), cosine schedule, **warm-up 10 % of the steps**
-  (transformers 5.20 has no `warmup_ratio`; pass `warmup_steps=0.1`, which it treats as a ratio).
+  (transformers 5.20 has no `warmup_ratio`; `warmup_steps=0.1` means `ceil(0.1 * total_steps)`, i.e. 100 / 50 / 25
+  steps at batch 16 / 32 / 64 and 16,000 examples; a test checks this on the real scheduler).
 - 1 epoch over the fixed DoE training subset; max length 256; per-device batch 4.
 - **No evaluation and no checkpoints during training**; validation loss computed once at the end on the
   M1 validation set `data/sft_full/validation` (1,000 cleaned OPUS-100 examples, 250 pairs per language pair
@@ -46,7 +47,8 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
 - **Copy rate** (M1's `run_eval.py` does not compute it): share of outputs whose normalised text equals the
   normalised source, with `normalize()` from M1 (NFC + whitespace collapsed). Per direction and mean over the
   4 directions. No chrF threshold.
-- **FLORES+ loading (DoE code and `eval_baselines.py`)**: load only the dev parquet files via `data_files=`,
+- **FLORES+ loading (DoE code and `eval_baselines.py`)**: load only the dev files via `data_files=`
+  (`dev/{code}.jsonl` at the pinned dataset revision M1 used; the files are jsonl, not parquet),
   so devtest is never downloaded, prepared or read. M1's `run_eval.py` keeps its behaviour unchanged.
 
 ## Training size (`pairs_per_lp` in `configs/doe.yaml`)
@@ -54,8 +56,11 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
 - Candidate sizes (all divisible by 64): `12800, 16000, 19200, 25600, 32000` (`pairs_per_lp` 3200 … 8000).
 - Chosen **once by the user** after the smoke test, then frozen for all 45 runs. Nothing is picked automatically.
   The smoke test prints, for every candidate size, the predicted time per run and the predicted total hours for
-  45 runs: `t = sec_per_step / effective_batch` (slowest smoke run); `run_s = 180 + eval_seconds + t * n_examples`;
-  `total_h = 45 * run_s / 3600`.
+  45 runs: `t = sec_per_step / effective_batch` (slowest smoke run); `run_s = load_seconds + eval_seconds + t * n_examples`;
+  `total_h = 45 * run_s / 3600`. `load_seconds` is **measured** in the smoke run (child process start until the first
+  training step), not hard-coded.
+- Smoke runs are **full-length**: the complete DoE subset at the current default size, lr `1e-3`, effective batch 16 and
+  64, with full dev evaluation. They measure the real sustained speed (heat) and test for divergence.
 - Rule: if the predicted run time at 16,000 is ≤ 50 min, use 16,000; otherwise use 12,800 (`pairs_per_lp: 3200`).
 
 ## Files to create
@@ -79,8 +84,8 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
    git_sha, package versions) **only if the child exited with code 0 and wrote its metrics file**.
    Otherwise: log it to `results/doe/failures.csv` and continue. At the end, retry failed runs up to 2 times;
    if any run is still missing, print a clear warning (the design needs all 45; never skip silently).
-   Flags: `--smoke` (configs given on CLI, seed 99, writes `results/doe/smoke.csv` and prints the
-   training-size table above), `--only RUN_ID`.
+   Flags: `--smoke` (configs given on CLI, seed 99, full-length runs as above, writes `results/doe/smoke.csv`
+   and prints the training-size table above), `--only RUN_ID`.
 5. `scripts/eval_baselines.py` — zero-shot Gemma and OPUS-MT Marian on full dev → `results/baselines/dev.csv`.
 6. `scripts/make_fake_results.py` — synthetic `results.csv` with the real schema (for analysis development).
 7. `scripts/analyze_doe.py` — outputs to `results/doe/report/` (PDF figures + booktabs `.tex` tables).
@@ -92,6 +97,11 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
 chrf_en_es, chrf_es_en, chrf_en_fr, chrf_fr_en, chrf_mean, bleu_en_es, bleu_es_en, bleu_en_fr, bleu_fr_en, bleu_mean,
 copy_rate_en_es, copy_rate_es_en, copy_rate_en_fr, copy_rate_fr_en, copy_rate_mean,
 val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, git_sha, status`
+
+## Code freeze
+- The experiment runs from git tag `m2-doe-v1`. If a bug is found after the tag: fix it, create a new tag
+  (`m2-doe-v2`, …), and re-run **every** affected run. Never mix code versions inside one experiment
+  (`git_sha` in `results.csv` must be the same for all 45 rows used in the analysis).
 
 ## Analysis spec (`analyze_doe.py`)
 - Raw data table: 9 combinations × 5 seeds of `chrf_mean`.
@@ -135,3 +145,10 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
 - DoE code and `eval_baselines.py` load FLORES+ dev parquet only via `data_files=`.
 - Run ID `b{block}_lr{lr}_bs{batch}`; block = seed.
 - Warm-up 10 % as `warmup_steps=0.1` (no `warmup_ratio` in transformers 5.20).
+
+## Decision log (2026-11-29, after stage A)
+- Load time in the size table is measured in the smoke run (child start → first training step), not 180 s.
+- Smoke runs are full-length (complete subset, lr 1e-3, batch 16 and 64, full dev evaluation).
+- Warm-up checked by a test on the real scheduler: 100 / 50 / 25 steps for 1000 / 500 / 250 total steps.
+- Bug after `m2-doe-v1`: fix, new tag, re-run every affected run; never mix code versions.
+- FLORES+ dev files are jsonl at the pinned revision; `data_files=` points at `dev/{code}.jsonl`.

@@ -1,9 +1,17 @@
 """LoRA fine-tuning of Gemma 3 270M IT for en<->es and en<->fr (one adapter, four directions).
 
+Thin CLI wrapper around `offline_translator.training`; flags and defaults are the M1 ones.
+
 Smoke test: uv run python scripts/train.py --data-dir data/sft_50k --out-dir runs/smoke --max-steps 30 --eval-steps 15
 Pilot:      uv run python scripts/train.py --data-dir data/sft_50k --out-dir runs/pilot_50k --eval-steps 500
 Medium:     uv run python scripts/train.py --data-dir data/sft_250k --out-dir runs/medium_250k --eval-steps 2000
 Resume:     same command + --resume
+
+New options (off by default, so M1 behaviour is unchanged):
+  --effective-batch N   set grad accumulation to N / --batch-size (e.g. --batch-size 4 --effective-batch 32)
+  --warmup-ratio R      warm-up as a fraction of the optimiser steps (replaces --warmup-steps)
+  --no-eval             no evaluation during training
+  --no-checkpoints      no intermediate checkpoints (final adapter only)
 """
 from __future__ import annotations
 
@@ -15,87 +23,12 @@ os.environ.setdefault("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
 os.environ.setdefault("MLFLOW_EXPERIMENT_NAME", "gemma270m-translation")
 
 import argparse
-from pathlib import Path
 
-import torch
-from datasets import load_from_disk
-from peft import LoraConfig
-from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
-from trl import SFTConfig, SFTTrainer
-
-from common import MODEL_ID, get_device
+from offline_translator.config import TrainSettings, grad_accum_for
+from offline_translator.training import train
 
 
-def main(args: argparse.Namespace) -> None:
-    set_seed(args.seed)
-    device = get_device()
-    use_bf16 = args.bf16 or (device == "cuda" and torch.cuda.is_bf16_supported())
-    print(f"device={device}  bf16={use_bf16}")
-
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
-    model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID,
-        dtype=torch.bfloat16 if use_bf16 else torch.float32,
-        attn_implementation="eager",          # recommended for training Gemma 3
-    )
-
-    train_ds = load_from_disk(f"{args.data_dir}/train")
-    if args.max_train_samples:
-        train_ds = train_ds.select(range(min(args.max_train_samples, len(train_ds))))
-    val_ds = load_from_disk(f"{args.data_dir}/validation")
-    print(f"train={len(train_ds):,}  validation={len(val_ds):,}")
-
-    peft_config = LoraConfig(
-        r=args.rank,
-        lora_alpha=2 * args.rank,
-        lora_dropout=0.05,
-        target_modules="all-linear",          # q,k,v,o,gate,up,down in every layer
-        task_type="CAUSAL_LM",
-    )
-
-    config = SFTConfig(
-        output_dir=args.out_dir,
-        run_name=Path(args.out_dir).name,
-        seed=args.seed,
-        num_train_epochs=args.epochs,
-        max_steps=args.max_steps,             # -1 = use epochs
-        per_device_train_batch_size=args.batch_size,
-        per_device_eval_batch_size=args.batch_size,
-        gradient_accumulation_steps=args.grad_accum,
-        learning_rate=args.lr,
-        lr_scheduler_type="cosine",
-        warmup_steps=args.warmup_steps,
-        max_length=256,                       # tokens; prompt + translation
-        bf16=use_bf16,
-        gradient_checkpointing=False,         # small model: speed over memory
-        eval_strategy="steps",
-        eval_steps=args.eval_steps,
-        save_strategy="steps",
-        save_steps=args.eval_steps,
-        save_total_limit=3,
-        logging_steps=25,
-        report_to="mlflow",
-        dataloader_pin_memory=(device == "cuda"),
-    )
-
-    trainer = SFTTrainer(
-        model=model,
-        args=config,
-        train_dataset=train_ds,
-        eval_dataset=val_ds,
-        processing_class=tokenizer,
-        peft_config=peft_config,
-    )
-    trainer.model.print_trainable_parameters()
-    trainer.train(resume_from_checkpoint=True if args.resume else None)
-
-    final_dir = Path(args.out_dir) / "final_adapter"
-    trainer.save_model(str(final_dir))
-    tokenizer.save_pretrained(str(final_dir))
-    print(f"Saved adapter to {final_dir}")
-
-
-if __name__ == "__main__":
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", default="data/sft_50k")
     p.add_argument("--out-dir", default="runs/pilot_50k")
@@ -111,4 +44,44 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--bf16", action="store_true", help="try on macOS 14+; faster if it works")
     p.add_argument("--resume", action="store_true")
-    main(p.parse_args())
+    # New in M2 (defaults keep M1 behaviour)
+    p.add_argument("--effective-batch", type=int, default=None,
+                   help="overrides --grad-accum: grad accumulation = effective batch / batch size")
+    p.add_argument("--warmup-ratio", type=float, default=None,
+                   help="overrides --warmup-steps: warm-up as a fraction in (0, 1) of the optimiser steps")
+    p.add_argument("--no-eval", action="store_true", help="no evaluation during training")
+    p.add_argument("--no-checkpoints", action="store_true", help="save the final adapter only")
+    return p
+
+
+def settings_from_args(args: argparse.Namespace) -> TrainSettings:
+    grad_accum = (grad_accum_for(args.effective_batch, args.batch_size)
+                  if args.effective_batch is not None else args.grad_accum)
+    if args.warmup_ratio is not None and not 0 < args.warmup_ratio < 1:
+        raise SystemExit("--warmup-ratio must be in (0, 1)")
+    return TrainSettings(
+        data_dir=args.data_dir,
+        out_dir=args.out_dir,
+        epochs=args.epochs,
+        max_steps=args.max_steps,
+        max_train_samples=args.max_train_samples,
+        batch_size=args.batch_size,
+        grad_accum=grad_accum,
+        lr=args.lr,
+        warmup_steps=args.warmup_ratio if args.warmup_ratio is not None else args.warmup_steps,
+        rank=args.rank,
+        eval_steps=args.eval_steps,
+        seed=args.seed,
+        bf16=args.bf16,
+        resume=args.resume,
+        eval_during_training=not args.no_eval,
+        save_checkpoints=not args.no_checkpoints,
+    )
+
+
+def main(args: argparse.Namespace) -> None:
+    train(settings_from_args(args))
+
+
+if __name__ == "__main__":
+    main(build_parser().parse_args())
