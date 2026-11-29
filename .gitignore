@@ -52,3 +52,5 @@ results/**/*.hyp.txt
 
 # M2 plan PDF names team members: keep local only
 docs/SE4DL_M2_Plan.pdf
+# Logs of long runs (tmux)
+logs/

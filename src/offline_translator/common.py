@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import unicodedata
 
-import torch
-
 MODEL_ID = "google/gemma-3-270m-it"
 LANG_NAMES: dict[str, str] = {"en": "English", "es": "Spanish", "fr": "French"}
 FLORES_CODES: dict[str, str] = {"en": "eng_Latn", "es": "spa_Latn", "fr": "fra_Latn"}
@@ -33,6 +31,8 @@ def user_messages(text: str, src: str, tgt: str) -> list[dict[str, str]]:
 
 def get_device() -> str:
     """Prefer CUDA (Colab), then Apple MPS, then CPU."""
+    import torch   # imported here so light modules (DoE parent, metrics) do not load torch
+
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():

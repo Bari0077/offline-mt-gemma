@@ -28,8 +28,31 @@ def flores_dev_file(lang: str) -> str:
     return f"dev/{FLORES_CODES[lang]}.jsonl"
 
 
-def load_flores_dev(lang: str) -> list[str]:
-    """FLORES+ dev sentences for one language, sorted by id so all languages are aligned."""
+def load_flores_dev_rows(lang: str) -> list[tuple[int, str]]:
+    """(id, text) of one language's FLORES+ dev file, sorted by id. Only that file is requested."""
     ds = load_dataset(FLORES_REPO, data_files={"dev": flores_dev_file(lang)},
                       split="dev", revision=FLORES_REVISION).sort("id")
-    return list(ds["text"])
+    return list(zip(ds["id"], ds["text"]))
+
+
+def load_flores_dev(lang: str) -> list[str]:
+    """FLORES+ dev sentences for one language, sorted by id so all languages are aligned."""
+    return [text for _, text in load_flores_dev_rows(lang)]
+
+
+def load_flores_dev_set(langs: tuple[str, ...] = ("en", "es", "fr"),
+                        expected_size: int = FLORES_DEV_SIZE) -> dict[str, list[str]]:
+    """Dev sentences for every language, checked: `expected_size` rows each, identical ids."""
+    rows = {lang: load_flores_dev_rows(lang) for lang in langs}
+    reference_ids: list[int] | None = None
+    for lang, lang_rows in rows.items():
+        ids = [i for i, _ in lang_rows]
+        if len(ids) != expected_size:
+            raise ValueError(f"FLORES+ dev {lang}: {len(ids)} sentences, expected {expected_size}")
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"FLORES+ dev {lang}: duplicate ids")
+        if reference_ids is None:
+            reference_ids = ids
+        elif ids != reference_ids:
+            raise ValueError(f"FLORES+ dev {lang}: ids not aligned with {langs[0]}")
+    return {lang: [text for _, text in lang_rows] for lang, lang_rows in rows.items()}

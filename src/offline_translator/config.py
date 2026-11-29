@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 PER_DEVICE_BATCH = 4          # DoE: effective batch = 4 x gradient accumulation
 WARMUP_RATIO = 0.10           # DoE: warm-up = 10 % of the optimiser steps
+LORA_RANK = 16                # alpha = 2 x rank, dropout 0.05 (training.build_lora_config)
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,8 @@ class TrainSettings:
     resume: bool = False
     eval_during_training: bool = True         # M1: evaluate (and save) every eval_steps
     save_checkpoints: bool = True
+    report_to: str = "mlflow"                # DoE child: "none" (the parent logs to MLflow)
+    logging_steps: int = 25
 
     def __post_init__(self) -> None:
         if self.batch_size < 1 or self.grad_accum < 1:

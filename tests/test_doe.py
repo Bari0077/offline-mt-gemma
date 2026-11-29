@@ -127,3 +127,17 @@ def test_make_design_script(cfg, run_script, monkeypatch, tmp_path: Path) -> Non
     monkeypatch.chdir(tmp_path)
     run_script(REPO / "scripts" / "make_design.py", ["--config", str(CONFIG)])
     assert read_design_csv(tmp_path / cfg.design_csv, cfg.n_train_examples) == make_design(cfg)
+
+
+def test_fixed_settings_match_code(cfg) -> None:
+    from offline_translator.common import MODEL_ID
+    from offline_translator.config import LORA_RANK, PER_DEVICE_BATCH, WARMUP_RATIO
+    from offline_translator.evaluation import EVAL_BATCH_SIZE, MAX_NEW_TOKENS
+    from offline_translator.training import MAX_LENGTH, build_lora_config
+
+    lora = build_lora_config(LORA_RANK)
+    assert cfg.fixed == {
+        "model_id": MODEL_ID, "lora_rank": LORA_RANK, "lora_alpha": lora.lora_alpha,
+        "lora_dropout": lora.lora_dropout, "per_device_batch": PER_DEVICE_BATCH,
+        "warmup_ratio": WARMUP_RATIO, "lr_scheduler": "cosine", "epochs": 1,
+        "max_length": MAX_LENGTH, "max_new_tokens": MAX_NEW_TOKENS, "eval_batch_size": EVAL_BATCH_SIZE}

@@ -5,19 +5,23 @@ module (it imports torch); `scripts/train.py` does that.
 """
 from __future__ import annotations
 
+import gc
+import time
 from pathlib import Path
 
 import torch
+from datasets import load_dataset, load_from_disk
 from peft import LoraConfig
-from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
+from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback, set_seed
 from trl import SFTConfig, SFTTrainer
 
 from offline_translator.common import MODEL_ID, get_device
-from offline_translator.config import TrainSettings
+from offline_translator.config import (LORA_RANK, PER_DEVICE_BATCH, WARMUP_RATIO, TrainSettings,
+                                       grad_accum_for)
 from offline_translator.data import load_sft_splits
+from offline_translator.runspec import ChildSpec, TrainOutcome
 
 MAX_LENGTH = 256          # tokens; prompt + translation
-LOGGING_STEPS = 25
 SAVE_TOTAL_LIMIT = 3
 
 
@@ -56,8 +60,8 @@ def build_sft_config(s: TrainSettings, device: str, bf16: bool) -> SFTConfig:
         save_strategy="steps" if s.save_checkpoints else "no",
         save_steps=s.eval_steps,
         save_total_limit=SAVE_TOTAL_LIMIT,
-        logging_steps=LOGGING_STEPS,
-        report_to="mlflow",
+        logging_steps=s.logging_steps,
+        report_to=s.report_to,
         dataloader_pin_memory=(device == "cuda"),
     )
 
@@ -100,3 +104,106 @@ def train(s: TrainSettings) -> Path:
     tokenizer.save_pretrained(str(final_dir))
     print(f"Saved adapter to {final_dir}")
     return final_dir
+
+
+# --------------------------------------------------------------------------- DoE run (child process)
+class RunMonitor(TrainerCallback):
+    """Wall-clock times of the first training step and the end of training; sampled MPS memory."""
+
+    def __init__(self) -> None:
+        self.first_step_at: float | None = None
+        self.train_end_at: float | None = None
+        self.mps_driver_peak_mb: float | None = None
+
+    def _sample_memory(self) -> None:
+        if torch.backends.mps.is_available():
+            mb = torch.mps.driver_allocated_memory() / 2**20
+            self.mps_driver_peak_mb = max(self.mps_driver_peak_mb or 0.0, round(mb, 1))
+
+    def on_step_begin(self, args, state, control, **kwargs):  # noqa: ANN001
+        if self.first_step_at is None:
+            self.first_step_at = time.time()
+
+    def on_log(self, args, state, control, logs=None, **kwargs):  # noqa: ANN001
+        self._sample_memory()
+
+    def on_train_end(self, args, state, control, **kwargs):  # noqa: ANN001
+        self._sample_memory()
+        self.train_end_at = time.time()
+
+
+def doe_settings(spec: ChildSpec) -> TrainSettings:
+    """Fixed DoE settings: per-device 4 x accumulation, 10 % warm-up, no eval/checkpoints, fp32."""
+    return TrainSettings(
+        out_dir=str(Path(spec.attempt_dir) / "trainer"),
+        epochs=1.0,
+        max_steps=spec.max_steps,
+        batch_size=PER_DEVICE_BATCH,
+        grad_accum=grad_accum_for(spec.effective_batch),
+        lr=spec.lr,
+        warmup_steps=WARMUP_RATIO,
+        rank=LORA_RANK,
+        seed=spec.seed,
+        bf16=False,
+        eval_during_training=False,
+        save_checkpoints=False,
+        report_to="none",                   # the parent logs the finished run to MLflow
+        logging_steps=spec.logging_steps,
+    )
+
+
+def train_doe_run(spec: ChildSpec) -> TrainOutcome:
+    set_seed(spec.seed)                     # LoRA init, data order, dropout
+    device = get_device()
+    settings = doe_settings(spec)
+    tokenizer, model = load_base_model(bf16=False)
+    revision = getattr(model.config, "_commit_hash", None)
+
+    train_ds = load_dataset("json", data_files=spec.train_file, split="train")
+    if len(train_ds) != spec.n_train_examples:
+        raise ValueError(f"{spec.train_file}: {len(train_ds)} examples, expected {spec.n_train_examples}")
+    val_ds = load_from_disk(spec.validation)
+    if spec.val_limit:
+        val_ds = val_ds.select(range(min(spec.val_limit, len(val_ds))))
+    print(f"device={device}  train={len(train_ds):,}  validation={len(val_ds):,}", flush=True)
+
+    args = build_sft_config(settings, device, bf16=False)
+    monitor = RunMonitor()
+    trainer = SFTTrainer(model=model, args=args, train_dataset=train_ds, eval_dataset=val_ds,
+                         processing_class=tokenizer, peft_config=build_lora_config(settings.rank),
+                         callbacks=[monitor])
+    trainer.model.print_trainable_parameters()
+    trainer.train()
+    if monitor.first_step_at is None or monitor.train_end_at is None:
+        raise RuntimeError("training did not run")
+
+    t0 = time.time()
+    val_loss = float(trainer.evaluate()["eval_loss"])
+    val_seconds = time.time() - t0
+
+    adapter_tmp = Path(spec.attempt_dir) / "adapter_tmp"
+    trainer.save_model(str(adapter_tmp))
+    tokenizer.save_pretrained(str(adapter_tmp))
+
+    optimizer = {k: getattr(args, k) for k in ("optim", "adam_beta1", "adam_beta2", "adam_epsilon",
+                                               "weight_decay", "lr_scheduler_type", "warmup_steps")}
+    optimizer["optim"] = str(optimizer["optim"])
+    optimizer["lr_scheduler_type"] = str(optimizer["lr_scheduler_type"])
+    optimizer["warmup_steps_actual"] = args.get_warmup_steps(trainer.state.max_steps)
+    outcome = TrainOutcome(
+        log_history=list(trainer.state.log_history),
+        val_loss=val_loss,
+        global_step=trainer.state.global_step,
+        first_step_at=monitor.first_step_at,
+        train_seconds=monitor.train_end_at - monitor.first_step_at,
+        val_seconds=val_seconds,
+        adapter_tmp=adapter_tmp,
+        base_model_revision=revision,
+        optimizer=optimizer,
+        mps_driver_peak_mb=monitor.mps_driver_peak_mb,
+    )
+    del trainer, model                       # free memory before the evaluation model is loaded
+    gc.collect()
+    if device == "mps":
+        torch.mps.empty_cache()
+    return outcome

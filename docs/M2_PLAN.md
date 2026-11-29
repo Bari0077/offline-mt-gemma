@@ -96,7 +96,14 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
 8. `scripts/run_final.py` (later) — train the chosen combination on a larger budget; compute fallback ratio
    `(G - Z) / (M - Z)` per direction on full dev (G = final model, Z = zero-shot, M = Marian).
 
-`results/doe/results.csv` columns:
+`results/doe/results.csv` columns (stage D: `seed` and the timing/memory/divergence columns added):
+`run_id, block, seed, global_order, lr, effective_batch, grad_accum, n_train_examples, total_steps,
+chrf_en_es, chrf_es_en, chrf_en_fr, chrf_fr_en, chrf_mean, bleu_en_es, bleu_es_en, bleu_en_fr, bleu_fr_en, bleu_mean,
+copy_rate_en_es, copy_rate_es_en, copy_rate_en_fr, copy_rate_fr_en, copy_rate_mean,
+val_loss, sec_per_step, train_seconds, eval_seconds, val_seconds, load_seconds, peak_rss_mb, mps_driver_peak_mb,
+diverged, attempt, started_at, finished_at, git_sha, status`
+
+Superseded column list from before stage D:
 `run_id, block, global_order, lr, effective_batch, grad_accum, n_train_examples, total_steps,
 chrf_en_es, chrf_es_en, chrf_en_fr, chrf_fr_en, chrf_mean, bleu_en_es, bleu_es_en, bleu_en_fr, bleu_fr_en, bleu_mean,
 copy_rate_en_es, copy_rate_es_en, copy_rate_en_fr, copy_rate_fr_en, copy_rate_mean,
@@ -162,3 +169,25 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
 - Subset: pairs are sorted before sampling (independent of file order), sampled with `numpy.random.default_rng(0)`;
   `results/doe/subset_sha256.txt` is in `shasum -a 256 -c` format.
 - `pairs_per_lp` must be a multiple of 16 (so 4 × pairs_per_lp is divisible by 64).
+
+## Decision log (2026-11-29, stage D)
+- Dev-only loader `load_flores_dev_set()`: files `dev/{eng,spa,fra}_Latn.jsonl`, 997 sentences each, identical ids.
+- Child = `python -m offline_translator.doe_child <spec.json>`; per attempt `runs/<mode dir>/<run_id>/attempt<N>/`
+  holds spec, child log, metrics.json and (local) hypotheses; the adapter goes to `runs/.../<run_id>/adapter/`
+  only after evaluation succeeded. Dev evaluation reloads the base model with the saved adapter and merges it,
+  exactly as M1 `run_eval.py --adapter` does.
+- Divergence (valid result, never retried, `diverged=true`): any logged training loss or grad norm non-finite,
+  non-finite validation loss, or a logged training loss > 3 x the first logged loss. Directions whose
+  generation fails in a diverged run get chrF = 0, BLEU = 0, copy rate = NaN. Only crashes, timeouts and
+  "exit 0 without metrics file" are failures.
+- Timings: `load_seconds` = parent spawn -> first training step; `train_seconds` = first step -> end of training;
+  `sec_per_step` = train_seconds / steps; `val_seconds` = validation loss; `eval_seconds` = dev evaluation incl.
+  loading the merged model. Memory: `peak_rss_mb` (process) and `mps_driver_peak_mb` (sampled at each log).
+- Size table: slowest smoke run's seconds per example; largest measured load and (val + eval) times.
+- Modes: design → `results.csv`, `failures.csv`, MLflow `m2-doe`; `--smoke` → `smoke.csv`, `smoke_failures.csv`,
+  `m2-doe-smoke`; `--dry-run` (20 steps, 100 validation examples, 50 dev sentences, logging every 5 steps,
+  always starts fresh) → `dry_run.csv`, `dry_run_failures.csv`, `m2-doe-dry-run`.
+- Pre-flight: subset sha256 must match `subset_sha256.txt` and the line count must match `pairs_per_lp`;
+  design mode also requires `design.csv` = `make_design(configs/doe.yaml)`, no uncommitted changes in
+  src/, scripts/, configs/ (unless `--allow-dirty`), and refuses to append to a results file from another git SHA.
+- Baselines: `eval_baselines.py` → `results/baselines/dev.csv` (systems `gemma_zeroshot`, `opus_mt_marian`).
