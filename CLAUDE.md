@@ -39,7 +39,8 @@ The spec is `docs/M2_PLAN.md` (rationale: `docs/SE4DL_M2_Plan.pdf`, local only, 
   ```
   STAGE: letter, commit hash
   CHANGED: files, new or modified
-  TESTS: N passed, M failed, the command
+  TESTS: N passed, M failed, K skipped (and why), the command
+  MODEL LOADED BY CLAUDE: no (anything run that loads a model; must always be "no")
   M1 BEHAVIOUR: unchanged, or what changed
   DEVIATIONS FROM SPEC: none, or list
   DECISIONS NEEDED FROM ME: none, or questions

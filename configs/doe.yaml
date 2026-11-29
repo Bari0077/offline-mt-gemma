@@ -1,0 +1,33 @@
+# M2 Design of Experiments: factors, blocks and contextual variables (docs/M2_PLAN.md).
+# Frozen at git tag m2-doe-v1. Write numbers with a decimal point (1.0e-4): YAML reads 1e-4 as a string.
+
+design:
+  learning_rates: [1.0e-4, 3.0e-4, 1.0e-3]      # factor A (AdamW)
+  effective_batches: [16, 32, 64]               # factor B = per-device 4 x grad accumulation 4 / 8 / 16
+  blocks: [1, 2, 3, 4, 5]                       # block number = seed
+  rng_seed: 2026                                # run order within each block
+  smoke_seed: 99
+
+data:
+  source: data/sft_full/train                   # M1-cleaned, decontaminated OPUS-100 (en->X examples are used)
+  validation: data/sft_full/validation          # 1,000 M1 validation examples (val loss only)
+  pairs_per_lp: 4000                            # candidates 3200 / 4000 / 4800 / 6400 / 8000 (multiple of 16)
+  subset_seed: 0
+  train_file: data/doe_train.jsonl
+  sha256_file: results/doe/subset_sha256.txt
+
+output:
+  design_csv: results/doe/design.csv
+
+fixed:                                          # contextual variables (used by the runner in stage D)
+  model_id: google/gemma-3-270m-it
+  lora_rank: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  per_device_batch: 4
+  warmup_ratio: 0.1
+  lr_scheduler: cosine
+  epochs: 1
+  max_length: 256
+  max_new_tokens: 256
+  eval_batch_size: 16

@@ -86,6 +86,10 @@ where it differs from the PDF, this file wins (see "Decision log" at the end).
    if any run is still missing, print a clear warning (the design needs all 45; never skip silently).
    Flags: `--smoke` (configs given on CLI, seed 99, full-length runs as above, writes `results/doe/smoke.csv`
    and prints the training-size table above), `--only RUN_ID`.
+   **Note for stage D:** the runner uses the package's own dev-only FLORES+ loader
+   (`offline_translator.data.load_flores_dev`: explicit `dev/{code}.jsonl` paths via `data_files=`, pinned revision,
+   997 sentences checked). No module it uses may contain the string `devtest`, and nothing imports
+   `scripts/run_eval.py` (which keeps M1's split-based loader).
 5. `scripts/eval_baselines.py` — zero-shot Gemma and OPUS-MT Marian on full dev → `results/baselines/dev.csv`.
 6. `scripts/make_fake_results.py` — synthetic `results.csv` with the real schema (for analysis development).
 7. `scripts/analyze_doe.py` — outputs to `results/doe/report/` (PDF figures + booktabs `.tex` tables).
@@ -142,7 +146,7 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
 - Every adapter kept in `runs/doe/<run_id>/`, saved only after evaluation succeeded.
 - Tukey with the GLM error variance (blocks included), studentized range distribution.
 - Fallback size 12,800 (`pairs_per_lp: 3200`) replaces 12,000; size chosen by the user from the smoke-test table.
-- DoE code and `eval_baselines.py` load FLORES+ dev parquet only via `data_files=`.
+- DoE code and `eval_baselines.py` load FLORES+ dev files only via `data_files=` (jsonl, see below).
 - Run ID `b{block}_lr{lr}_bs{batch}`; block = seed.
 - Warm-up 10 % as `warmup_steps=0.1` (no `warmup_ratio` in transformers 5.20).
 
@@ -152,3 +156,9 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
 - Warm-up checked by a test on the real scheduler: 100 / 50 / 25 steps for 1000 / 500 / 250 total steps.
 - Bug after `m2-doe-v1`: fix, new tag, re-run every affected run; never mix code versions.
 - FLORES+ dev files are jsonl at the pinned revision; `data_files=` points at `dev/{code}.jsonl`.
+
+## Decision log (2026-11-29, after stage B)
+- COMPACT REPORT: TESTS line gives skipped tests and why; a line states whether Claude ran anything that loads a model.
+- Subset: pairs are sorted before sampling (independent of file order), sampled with `numpy.random.default_rng(0)`;
+  `results/doe/subset_sha256.txt` is in `shasum -a 256 -c` format.
+- `pairs_per_lp` must be a multiple of 16 (so 4 × pairs_per_lp is divisible by 64).
