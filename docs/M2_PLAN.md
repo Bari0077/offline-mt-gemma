@@ -219,3 +219,29 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
 - Swap in use (MB, from `sysctl -n vm.swapusage`) is recorded at the start of the child (before the model is
   loaded) and after dev evaluation: new columns `swap_start_mb`, `swap_end_mb` in `results.csv` and `metrics.json`
   (empty if it cannot be read). The new schema means an old `smoke.csv` cannot be appended to.
+
+## Decision log (2026-12-02, stage F: final model / learning curve)
+- Combination from the DoE analysis: lr `3e-4`, effective batch 16 (per-device 4 x accumulation 4); every other
+  setting identical to the DoE (same child process `offline_translator.doe_child`, unchanged). Seed **1** for all
+  sizes (same LoRA init; equals DoE block 1). Config: `configs/final.yaml`.
+- Sizes 25,600 / 51,200 / 102,400 (1,600 / 3,200 / 6,400 steps; warm-up 160 / 320 / 640), run smallest first.
+- Subsets (`scripts/make_final_subsets.py`, `offline_translator.final_subset`): drawn independently of the DoE
+  subset (option a), from `data/sft_full/train` with the `subset.py` pair extraction (pairs present in both
+  directions). `subset.py` itself has no FLORES step: FLORES+ decontamination (dev + the held-out split,
+  English side, normalised exact match) was done in M1 and is inherited. Stage F re-applies it against FLORES+
+  **dev** (dev files only; English side as in M1, plus the other-language side) and removes pairs overlapping
+  the 1,000 M1 validation examples (either side, normalised); both counts per language pair go to
+  `results/final/subset_filter_counts.csv`. Sampling: one `default_rng(0)` permutation of the sorted pool per
+  language pair; blocks (first subset, then each increment) hold both directions and are shuffled separately,
+  so each smaller file is a byte prefix of the next and every block is balanced. sha256 per file in
+  `results/final/subset_sha256.txt` (`shasum -a 256 -c` format).
+- Runner: the DoE parent (`runner.py`) per run with that run's file; results in `results/final/learning_curve.csv`
+  (same columns as `results.csv`, block 0), failures in `results/final/failures.csv`, MLflow `m2-final`,
+  adapters in `runs/final/<run_id>/adapter/`. Refuses uncommitted changes (no override), a subset sha256 or
+  line-count mismatch, and rows from another git SHA. Timeout per run = max(120 min, 2 x estimate); estimate from
+  the slowest DoE run at lr 3e-4 / batch 16. `--dry-run` only prints steps, warm-up, estimate and timeout.
+- `--report` (compute only, no threshold, no fallback decision): `results/final/fallback.csv` with chrF++ of each
+  final run, zero-shot Gemma and OPUS-MT Marian per direction and mean, and gap closed `(G - Z) / (M - Z)`
+  (mean row from the mean chrF++ values; NaN if M = Z); figure `results/final/learning_curve.pdf`
+  (chrf_mean vs training examples, log x; DoE point at 12,800 as seed-1 run `b1_lr3e-4_bs16` and the 5-seed
+  mean ± sample SD).

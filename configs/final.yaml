@@ -1,0 +1,32 @@
+# M2 stage F: learning curve with the DoE-selected combination (docs/M2_PLAN.md).
+# Every other setting is identical to the DoE (configs/doe.yaml `fixed`, the same child process).
+# Write numbers with a decimal point (3.0e-4): YAML reads 3e-4 as a string.
+
+doe_config: configs/doe.yaml                    # fixed settings, MLflow params, DoE results for the estimate
+
+run:
+  lr: 3.0e-4                                    # chosen by the DoE analysis
+  effective_batch: 16                           # per-device 4 x gradient accumulation 4
+  seed: 1                                       # same LoRA init for every size (= DoE block 1)
+  sizes: [25600, 51200, 102400]                 # nested: each subset is a prefix of the next
+  timeout_factor: 2.0                           # timeout = factor x estimated run time ...
+  min_timeout_min: 120                          # ... but at least this (DoE value)
+
+data:
+  source: data/sft_full/train                   # M1-cleaned, decontaminated OPUS-100 (as subset.py)
+  validation: data/sft_full/validation          # 1,000 M1 validation examples: excluded from training
+  subset_seed: 0
+  train_dir: data/final                         # data/final/train_<n>.jsonl
+  sha256_file: results/final/subset_sha256.txt
+  filter_counts: results/final/subset_filter_counts.csv
+
+output:
+  results_csv: results/final/learning_curve.csv
+  failures_csv: results/final/failures.csv
+  runs_dir: runs/final
+  experiment: m2-final
+
+report:
+  baselines: results/baselines/dev.csv
+  fallback_csv: results/final/fallback.csv
+  figure: results/final/learning_curve.pdf

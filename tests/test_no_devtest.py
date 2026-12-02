@@ -9,7 +9,7 @@ import pytest
 from conftest import REPO, SCRIPTS
 
 DOE_SCRIPTS = ["make_subset.py", "make_design.py", "run_doe.py", "eval_baselines.py",
-               "make_fake_results.py", "analyze_doe.py"]
+               "make_fake_results.py", "analyze_doe.py", "make_final_subsets.py", "run_final.py"]
 FORBIDDEN = "dev" + "test"           # split so this file does not match itself
 
 
