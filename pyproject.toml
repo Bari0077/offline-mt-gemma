@@ -31,7 +31,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "matplotlib>=3.11.2",
     "pytest>=9.2.0",
+    "scipy>=1.18.1",
+    "statsmodels>=0.15.0",
 ]
 
 [tool.pytest.ini_options]
