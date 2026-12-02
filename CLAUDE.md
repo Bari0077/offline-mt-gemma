@@ -24,7 +24,8 @@ exact `git add` and `git commit -m` commands in the COMPACT REPORT instead.
 - Hardware: MacBook Pro M3 Pro, PyTorch **MPS**, **fp32**.
 - **Never read, load or evaluate FLORES+ devtest** unless the user explicitly asks. The DoE uses FLORES+ **dev** only,
   loaded via `data_files=` with the dev files only (`dev/{code}.jsonl`). DoE modules and `src/offline_translator/`
-  must not contain the string `devtest`.
+  must not contain the string `devtest`, except `src/offline_translator/devtest_eval.py` and `scripts/eval_devtest.py`
+  (stage G, the only code allowed to load FLORES+ devtest; the user runs it).
 - Never run M1 cleaning again (`scripts/prepare_data.py` reads devtest for decontamination).
 - Never commit weights, `runs/`, `data/`, `mlflow.db`/MLflow artifacts, per-sentence FLORES outputs (licence)
   or `docs/SE4DL_M2_Plan.pdf`. Results CSVs and aggregate scores are fine.

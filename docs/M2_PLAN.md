@@ -250,3 +250,26 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
   the highest dev chrF++ mean, a rule fixed before any devtest evaluation. Devtest is evaluated for the draft
   (102,400-example adapter, zero-shot Gemma, Marian) and once more for the final report (the adapter chosen by this
   rule). Both evaluations are reported. Every devtest evaluation is logged with date, git SHA and adapter hash.
+## Decision log (2026-12-02, stage G: devtest evaluation)
+- `src/offline_translator/devtest_eval.py` and `scripts/eval_devtest.py` are the only code allowed to contain the string
+  `devtest` or load FLORES+ devtest (`tests/test_no_devtest.py` checks all of `src/` and `scripts/`; M1 `prepare_data.py`
+  and `run_eval.py` are named legacy exceptions; only the script imports the module). CLAUDE.md has the same exception.
+- Devtest: files `devtest/{eng,spa,fra}_Latn.jsonl` via `data_files=` at the pinned revision, **1,012 sentences per
+  language**, identical ids, same `domain` per id in every language.
+- CLI: `--system zeroshot | marian | adapter --adapter <path>`, `--confirm-test-set` required (without it nothing is
+  loaded or logged), `--force`. Refuses (logged): uncommitted changes, missing adapter weights, a system key already
+  evaluated successfully (zeroshot / marian / `adapter_<sha256 of adapter_model.safetensors>`) unless `--force`,
+  and for an adapter: no successful zero-shot or Marian devtest run, or their outputs changed (sha256 in the log).
+  A failed evaluation is logged as `failed` and does not block a repeat. Order: zeroshot, marian, adapter.
+- Decoding as on dev: Gemma greedy, batch 16, `max_new_tokens` 256 (adapter merged as in the DoE child); Marian beam 4.
+- Statistics: sacreBLEU 2.6.0, `SACREBLEU_SEED=12345`, 1,000 resamples. Per direction chrF++ / BLEU CIs from sacreBLEU
+  `corpus_score(n_bootstrap=1000)` (checked against our resampling at run time); copy rate, the 4-direction mean and
+  subgroups use the same resample indices (`default_rng(12345).choice(n, (1000, n))`), shared by all directions.
+  CI = sacreBLEU `estimate_ci` (bootstrap mean, half-width) plus bounds. Paired bootstrap (adapter vs zero-shot and vs
+  Marian, chrF++ and BLEU): sacreBLEU `PairedTest` per direction; same procedure on per-resample means for the mean.
+- Adapter only: chrF++ (with CI) per FLORES+ domain and per length third. Thirds: cut points = numpy linear 1/3 and 2/3
+  quantiles of the English devtest source lengths in characters; each sentence id gets one third for all directions
+  (short <= q1 < medium <= q2 < long). Cut points and group sizes are logged.
+- Output: `results/devtest/devtest_scores.csv` (long format, appended), `results/devtest/eval_log.csv` (one row per
+  invocation with `--confirm-test-set`: date, git SHA, adapter hash, signatures, hyps sha256, baseline eval ids);
+  per-sentence outputs in `results/devtest/hyps/<system_key>/<eval_id>/` (gitignored, never committed).
