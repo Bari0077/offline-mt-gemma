@@ -245,3 +245,8 @@ val_loss, sec_per_step, train_seconds, eval_seconds, started_at, finished_at, gi
   (mean row from the mean chrF++ values; NaN if M = Z); figure `results/final/learning_curve.pdf`
   (chrf_mean vs training examples, log x; DoE point at 12,800 as seed-1 run `b1_lr3e-4_bs16` and the 5-seed
   mean ± sample SD).
+- Devtest protocol. FLORES+ devtest is used for reporting only, never for decisions. Every choice (hyperparameters,
+  data size, decoding, which adapter is the final model) is made on FLORES+ dev. The final model is the adapter with
+  the highest dev chrF++ mean, a rule fixed before any devtest evaluation. Devtest is evaluated for the draft
+  (102,400-example adapter, zero-shot Gemma, Marian) and once more for the final report (the adapter chosen by this
+  rule). Both evaluations are reported. Every devtest evaluation is logged with date, git SHA and adapter hash.
