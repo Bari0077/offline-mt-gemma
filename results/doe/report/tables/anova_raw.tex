@@ -1,0 +1,16 @@
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lrrrrr}
+\toprule
+term & sum\_sq & df & F & p & partial\_eta\_sq \\
+\midrule
+lr & 2.0114 & 2 & 62.6362 & 8.63e-12 & 0.7965 \\
+effective\_batch & 0.1531 & 2 & 4.7692 & 0.0154 & 0.2296 \\
+lr:effective\_batch & 2.1959 & 4 & 34.1918 & 3.90e-11 & 0.8104 \\
+block & 0.3904 & 4 & 6.0782 & 0.0009 & 0.4317 \\
+Residual & 0.5138 & 32 & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Type III ANOVA (raw), response chrf\_mean}
+\label{tab:anova_raw}
+\end{table}
