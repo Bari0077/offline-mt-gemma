@@ -8,9 +8,9 @@ import pandas as pd
 
 from offline_translator.analysis import plots, tables
 from offline_translator.analysis.data import RESPONSE, DesignSpec, add_categories, validate_design
-from offline_translator.analysis.stats import (AnalysisConfig, ModelResult, PostHoc, Recommendation,
-                                               choose_primary, fit_all, recommend, run_posthoc,
-                                               significance_agreement)
+from offline_translator.analysis.stats import (AnalysisConfig, InteractionCI, ModelResult, PostHoc,
+                                               Recommendation, choose_primary, fit_all, interaction_ci,
+                                               recommend, run_posthoc, significance_agreement)
 
 SENSITIVITY_DIR = "sensitivity_without_diverged"
 
@@ -27,6 +27,7 @@ class AnalysisResult:
     summary: str
     files: list[Path] = field(default_factory=list)
     sensitivity: AnalysisResult | None = None
+    interaction_ci: InteractionCI | None = None
 
 
 def _text_table(df: pd.DataFrame, digits: int = 4) -> str:
@@ -82,7 +83,8 @@ def analyse(df_in: pd.DataFrame, spec: DesignSpec, out_dir: Path, cfg: AnalysisC
         files += [tab_dir / f"{stem}.tex", tab_dir / f"{stem}.csv"]
 
     raw_model = models["raw"]
-    files += plots.write_figures(df, spec, cells, raw_model.resid, raw_model.fitted, fig_dir)
+    ci = interaction_ci(df, raw_model)          # always the raw GLM (chrf_mean), whatever the primary
+    files += plots.write_figures(df, spec, cells, raw_model.resid, raw_model.fitted, fig_dir, ci)
 
     diverged = df.loc[df["diverged"], "run_id"].tolist()
     sections = [
@@ -95,6 +97,7 @@ def analyse(df_in: pd.DataFrame, spec: DesignSpec, out_dir: Path, cfg: AnalysisC
         "DESCRIPTIVES PER COMBINATION\n" + _text_table(cell_desc),
         "DESCRIPTIVES PER FACTOR LEVEL\n" + _text_table(level_desc),
         "ANOVA\n" + "\n\n".join(_anova_text(m) for m in models.values()),
+        "INTERACTION PLOT (figures/interaction_plot_ci.pdf)\n" + ci.summary_line(),
         "ASSUMPTIONS (alpha = {})\n".format(cfg.alpha) + _text_table(assumptions)
         + "\n  " + "\n  ".join(f"{n}: assumptions {'hold' if m.assumptions_ok(cfg.alpha) else 'FAIL'}"
                                for n, m in models.items() if n != "hc3"),
@@ -133,4 +136,4 @@ def analyse(df_in: pd.DataFrame, spec: DesignSpec, out_dir: Path, cfg: AnalysisC
     (out_dir / "summary.txt").write_text(summary, encoding="utf-8")
     files.append(out_dir / "summary.txt")
     return AnalysisResult(models, primary, reason, agree, differences, post, rec, summary, files,
-                          sensitivity)
+                          sensitivity, ci)

@@ -234,6 +234,43 @@ def run_posthoc(df: pd.DataFrame, primary: ModelResult, raw: ModelResult, alpha:
     return post
 
 
+# --------------------------------------------------------------------------- interaction-plot CI
+@dataclass(frozen=True)
+class InteractionCI:
+    """95 % CI of a cell mean from the ANOVA error: half-width = t(0.975, df_E) * sqrt(MS_E / n)."""
+    model: str                                  # always the raw GLM (chrf_mean, model_formula())
+    formula: str
+    t: float
+    ms_e: float
+    df_e: float
+    n: dict[tuple[str, int], int]               # runs per (lr label, effective batch) in the fit
+    half_width: dict[tuple[str, int], float]
+
+    @property
+    def balanced(self) -> bool:
+        return len(set(self.n.values())) == 1
+
+    def summary_line(self) -> str:
+        hw, ns = sorted(self.half_width.values()), sorted(self.n.values())
+        hw_text = f"±{hw[0]:.4f}" if self.balanced else f"±{hw[0]:.4f} to ±{hw[-1]:.4f}"
+        n_text = f"{ns[0]}" if self.balanced else f"{ns[0]} to {ns[-1]} (per combination)"
+        return (f"interaction plot CI: {hw_text}, t={self.t:.4f}, MS_E={self.ms_e:.6g}, "
+                f"df_E={self.df_e:g}, n={n_text} (model: {self.model}, {self.formula})")
+
+
+def interaction_ci(df: pd.DataFrame, raw: ModelResult, level: float = 0.95) -> InteractionCI:
+    """CI half-widths for the interaction plot from the raw GLM (MS_E, df_E, n of the fitted rows)."""
+    if raw.name != "raw" or raw.response != RESPONSE:
+        raise ValueError(f"interaction CI needs the raw GLM on {RESPONSE}, got {raw.name}/{raw.response}")
+    t = float(stats.t.ppf(1 - (1 - level) / 2, raw.df_resid))
+    fitted_rows = df.loc[raw.resid.index]
+    counts = fitted_rows.groupby([fitted_rows["lr"].astype(str), fitted_rows["effective_batch"].astype(int)]
+                                 ).size()
+    n = {(str(lr), int(bs)): int(c) for (lr, bs), c in counts.items() if c > 0}
+    half = {k: t * float(np.sqrt(raw.mse / v)) for k, v in n.items()}
+    return InteractionCI("raw", model_formula(RESPONSE), t, raw.mse, raw.df_resid, n, half)
+
+
 # --------------------------------------------------------------------------- recommendation
 @dataclass
 class Recommendation:

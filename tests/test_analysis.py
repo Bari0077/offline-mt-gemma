@@ -17,7 +17,8 @@ from offline_translator.analysis.data import (AnalysisInputError, DesignSpec, ad
 from offline_translator.analysis.fake import make_fake_rows, write_fake_results
 from offline_translator.analysis.pipeline import SENSITIVITY_DIR, analyse
 from offline_translator.analysis.stats import (AnalysisConfig, choose_primary, fit_all,
-                                               levene_tests, partial_eta_squared, recommend,
+                                               interaction_ci, levene_tests, partial_eta_squared,
+                                               recommend,
                                                run_posthoc, significance_agreement, tukey_hsd)
 from offline_translator.doe import load_doe_config
 
@@ -28,6 +29,7 @@ LEVELS = {"lr": SPEC.lr_labels, "effective_batch": SPEC.batch_levels}
 EXPECTED_TABLES = ["raw_data", "descriptives_combinations", "descriptives_levels", "assumptions",
                    "chrf_per_direction", "anova_raw", "anova_log", "anova_hc3"]
 EXPECTED_FIGURES = ["scatter_lr.pdf", "scatter_effective_batch.pdf", "boxplot_combinations.pdf",
+                    "interaction_plot_ci.pdf",
                     "appendix/boxplot_lr.pdf", "appendix/boxplot_effective_batch.pdf",
                     "appendix/interaction_plot.pdf", "appendix/normal_probability_plot.pdf",
                     "appendix/residuals_vs_fitted.pdf", "appendix/residuals_vs_run_order.pdf"]
@@ -222,6 +224,7 @@ def test_end_to_end_cli(tmp_path, run_script, capsys) -> None:
     assert "RAW, LOG AND HC3 AGREE ON SIGNIFICANT TERMS: yes" in summary
     assert "SECONDARY: MEAN chrF++ PER DIRECTION" in summary
     assert "SENSITIVITY ANALYSIS: not needed" in summary
+    assert "interaction plot CI: ±" in summary and "interaction plot CI: ±" in printed
     assert summary.index("interaction") < summary.index("Recommended combination")
     assert not list(tmp_path.rglob("results.csv"))
     raw = pd.read_csv(out / "tables" / "raw_data.csv")
@@ -262,3 +265,44 @@ def test_cli_error_for_incomplete_results(tmp_path, run_script) -> None:
     with pytest.raises(SystemExit, match="expected 45 rows, found 44"):
         run_script(SCRIPTS / "analyze_doe.py", ["--input", str(path), "--out", str(tmp_path / "r")])
     assert not (tmp_path / "r").exists()
+
+
+# --------------------------------------------------------------------------- interaction-plot CI
+FORMULA = "chrf_mean ~ C(lr, Sum) * C(effective_batch, Sum) + C(block, Sum)"
+
+
+def test_interaction_ci_matches_independent_glm(tmp_path) -> None:
+    df = fake_df(tmp_path)
+    result = analyse(df, SPEC, tmp_path / "report", AnalysisConfig())
+    assert (tmp_path / "report" / "figures" / "interaction_plot_ci.pdf").read_bytes()[:4] == b"%PDF"
+    assert (tmp_path / "report" / "figures" / "appendix" / "interaction_plot.pdf").exists()
+
+    glm = smf.ols(FORMULA, data=df).fit()                     # independent fit on the loaded CSV
+    expected = sps.t.ppf(0.975, glm.df_resid) * np.sqrt(glm.mse_resid / 5)
+    ci = result.interaction_ci
+    assert ci is not None and ci.model == "raw" and ci.balanced
+    assert glm.df_resid == 32 and ci.df_e == 32
+    assert ci.ms_e == pytest.approx(glm.mse_resid) and ci.t == pytest.approx(sps.t.ppf(0.975, 32))
+    assert set(ci.n.values()) == {5} and len(ci.half_width) == 9
+    assert all(v == pytest.approx(expected) for v in ci.half_width.values())
+    line = (f"interaction plot CI: ±{expected:.4f}, t={sps.t.ppf(0.975, 32):.4f}, "
+            f"MS_E={glm.mse_resid:.6g}, df_E=32, n=5")
+    assert line in result.summary
+    assert line in (tmp_path / "report" / "summary.txt").read_text(encoding="utf-8")
+
+
+def test_interaction_ci_unbalanced_sensitivity(tmp_path) -> None:
+    result = analyse(fake_df(tmp_path, n_diverged=2), SPEC, tmp_path / "report", AnalysisConfig())
+    ci = result.sensitivity.interaction_ci
+    assert not ci.balanced and sum(ci.n.values()) == 43
+    for key, n in ci.n.items():
+        assert ci.half_width[key] == pytest.approx(ci.t * np.sqrt(ci.ms_e / n))
+    assert "n=4 to 5 (per combination)" in result.sensitivity.summary
+    assert (tmp_path / "report" / SENSITIVITY_DIR / "figures" / "interaction_plot_ci.pdf").exists()
+
+
+def test_interaction_ci_refuses_other_models(tmp_path) -> None:
+    df = add_categories(fake_df(tmp_path), SPEC)
+    models = fit_all(df)
+    with pytest.raises(ValueError, match="raw GLM"):
+        interaction_ci(df, models["log"])
