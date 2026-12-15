@@ -1,4 +1,36 @@
-"""M3 UI logic and examples, with the fake service only. No model, no network."""
+"""M3 UI logic and examples, with the fake service only. No model, no network.
+
+Manual checklist (browser, about 10 minutes). Start the app with
+    APP_FAKE_ENGINE=1 uv run uvicorn --factory offline_translator.app.main:create_app --port 7860
+(PowerShell: $env:APP_FAKE_ENGINE="1"; uv run uvicorn ...), open http://localhost:7860.
+Repeat 5-9 with the real engine. [auto] = also covered by a test in this file.
+
+ 1. Empty text: Translate is disabled.                                          [auto]
+ 2. Only spaces / line breaks: counter shows 0, Translate stays disabled.       [auto]
+ 3. Same language twice: From = Spanish offers only English as target.          [auto]
+ 4. Too long (> 1500 characters): counter amber from 1350, red above 1500
+    with "too long, remove N"; Translate disabled.                              [auto]
+ 5. Emojis ("Thanks 😀👍 see you 🎉"): no error, emojis come back.               [auto]
+ 6. Numbers and dates ("2 × 500 mg on 14/01/2027 at 10:30, €1,250.50"):
+    unchanged in the translation.                                               [auto]
+ 7. Line breaks (two lines and an empty line): kept in the translation.         [auto]
+ 8. Fast double click on Translate: one translation, "Translating…" shown.      [auto]
+ 9. Switching engine after a translation: the old translation disappears,
+    the line under the notice names the new model.                              [auto]
+10. Editing the input after a translation: "Text changed: press Translate to update."
+11. Copy: shows "Copied ✓", the translation can be pasted elsewhere.
+12. Ctrl+Enter in the input translates.
+13. Dark mode (/?__theme=dark): all text readable, selected model clear.
+14. Window narrower than 720 px: the two sides stack.
+
+Only localhost is contacted (browser Network tab):
+ 1. Open http://localhost:7860, press F12, open the Network tab, tick "Disable cache".
+ 2. Reload (Ctrl+R), translate something, click an example.
+ 3. Right-click a column header and show "Domain": every request goes to localhost
+    (no fonts.googleapis.com, no CDN, no analytics).
+ 4. Set throttling ("No throttling") to "Offline", or turn off Wi-Fi, and translate again:
+    the app still works.
+"""
 from __future__ import annotations
 
 import pytest
@@ -251,3 +283,60 @@ def test_no_external_urls_in_ui_sources() -> None:
     for module in (ui, examples):
         source = inspect.getsource(module)
         assert "http://" not in source and "https://" not in source
+
+
+# --- B3: manual-checklist cases, automated where possible ----------------------------------------
+
+@pytest.mark.parametrize("text", [
+    "Thanks for coming 😀👍 see you soon 🎉",                        # emojis
+    "Dose: 2 × 500 mg on 14/01/2027 at 10:30, total €1,250.50.",   # numbers, dates, currency
+    "First line.\nSecond line.\n\nNew paragraph.",                 # line breaks
+])
+def test_special_content_reaches_the_service_intact(service: FakeTranslationService,
+                                                    text: str) -> None:
+    outcome = run(service, f"  {text}  ")
+    assert outcome.error == "" and outcome.translation.endswith(text)   # fake echoes the input
+
+
+@pytest.mark.parametrize(("text", "source", "target", "message"), [
+    ("   \n\t ", "en", "es", "Please enter some text"),        # only spaces
+    ("Hello", "en", "en", "Unsupported direction"),            # same language twice
+    ("a" * (MAX_INPUT_CHARS + 1), "en", "es", "too long"),     # too long
+])
+def test_checklist_errors_have_clear_messages(service: FakeTranslationService, text: str,
+                                              source: str, target: str, message: str) -> None:
+    outcome = run(service, text, source=source, target=target)
+    assert message in outcome.error and outcome.translation == ""
+
+
+def _wiring(service: FakeTranslationService) -> tuple[list[dict], dict[int, dict]]:
+    config = ui.build_ui(service).get_config_file()
+    return config["dependencies"], {c["id"]: c for c in config["components"]}
+
+
+def _find(components: dict[int, dict], **props: str) -> int:
+    return next(cid for cid, c in components.items()
+                if all(c.get("props", {}).get(k) == v for k, v in props.items()))
+
+
+def test_fast_double_click_sends_one_request(service: FakeTranslationService) -> None:
+    deps, comps = _wiring(service)
+    button = _find(comps, elem_id="translate-btn")
+    click = next(d for d in deps if [button, "click"] in [list(t) for t in d["targets"]])
+    assert click["trigger_mode"] == "once"          # ignored while the request is pending
+    assert button in click["outputs"]               # and the button is disabled first
+
+
+def test_changing_engine_or_language_clears_the_old_translation(
+        service: FakeTranslationService) -> None:
+    deps, comps = _wiring(service)
+    translation = _find(comps, label="Translation")
+    for trigger in (_find(comps, elem_id="engine-seg"), _find(comps, elem_id="src-lang"),
+                    _find(comps, elem_id="tgt-lang")):
+        event = next(d for d in deps if [trigger, "input"] in [list(t) for t in d["targets"]])
+        assert translation in event["outputs"]
+
+
+def test_no_ui_event_is_exposed_as_an_api(service: FakeTranslationService) -> None:
+    deps, _ = _wiring(service)
+    assert deps and all(d["api_visibility"] == "private" for d in deps)
