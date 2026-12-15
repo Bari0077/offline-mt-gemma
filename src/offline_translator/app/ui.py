@@ -3,7 +3,7 @@
 The UI talks only to the TranslationService it is given, so it behaves the same with the fake
 and the real service. The logic lives in small Gradio-free functions that tests call directly.
 Privacy: the user's text is never logged, saved or flagged; error messages never contain it.
-Offline: system fonts, inline CSS and an inline SVG icon; nothing is loaded from the internet.
+Offline: system fonts and inline CSS; nothing is loaded from the internet.
 Gradio 6: theme and css are passed to gr.mount_gradio_app in main.py, not to gr.Blocks.
 """
 from __future__ import annotations
@@ -65,25 +65,25 @@ UI_CSS = """
    600 px, roughly 60-70 characters per line at 19 px: wider lines are harder to read. */
 .gradio-container { width: 100% !important; max-width: 1280px !important; margin: 0 auto; }
 footer { display: none !important; }
-.ot-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
-         white-space: nowrap; }
 
 /* header */
-/* Vertical rhythm: Gradio puts 16 px (layout_gap) between blocks; margins below add to it.
-   title → selector 20 px, selector → panel 28 px, panel → examples 36 px. */
-#header-row { align-items: flex-start; gap: 16px; flex-wrap: nowrap; margin-bottom: 12px; }
-#header-left { gap: 20px !important; }
+/* Vertical rhythm. The large title gets more room than the rest. Values are measured on screen
+   and include Gradio's own spacing (16 px layout_gap between blocks) and line heights:
+   top of page → title 56 px, title → subtitle 20 px, subtitle → model selector 32 px,
+   model selector → panel 32 px, panel → examples 36 px. */
+#header-row { align-items: flex-start; gap: 16px; flex-wrap: nowrap;
+              margin-top: 31px; margin-bottom: 16px; }
+#header-left { gap: 30px !important; }
+#app-title p { margin: 2px 0 0 !important; font-size: 15px; line-height: 1.5;
+               color: var(--ot-muted) !important; }
+#app-title p:first-of-type { margin-top: 13px !important; }
+#app-title p strong { color: var(--body-text-color) !important; }
 #app-title h1 { margin: 0; font-size: 34px; line-height: 1.15; font-weight: 650;
                 letter-spacing: -0.02em; }
 /* The 34 px title is taller than Gradio's text-block defaults, which then scroll: no fixed or
    maximum height and no scrolling anywhere in the header. */
 #header-row, #header-left, #app-title, #app-title * {
     overflow: visible !important; max-height: none !important; height: auto !important; }
-#offline-badge, #offline-badge .html-container { display: flex; justify-content: flex-end;
-                                                 padding: 0 !important; margin: 0 !important; }
-.ot-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px;
-            border: 1px solid var(--ot-line); border-radius: 999px; font-size: 13px;
-            color: var(--ot-muted); }
 #engine-row { align-items: center; gap: 16px; flex-wrap: nowrap; }
 #engine-seg { flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; }
 #engine-seg .wrap { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--ot-line);
@@ -195,15 +195,9 @@ footer { display: none !important; }
 """
 
 TITLE = "Offline Translator"
-PRIVACY_NOTE = "Your text stays on this device and is not stored."
-BADGE_LABEL = "On-device"
-# A line-style lock icon drawn inline: no image file, no network request.
-LOCK_SVG = ('<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-            'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-            '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
-            '</svg>')
-BADGE_HTML = (f'<span class="ot-badge" title="{PRIVACY_NOTE}">{LOCK_SVG}{BADGE_LABEL}'
-              f'<span class="ot-sr">: {PRIVACY_NOTE}</span></span>')
+INSTRUCTIONS = ("Choose the languages, type or paste your text (or click an example) "
+                "and press **Translate**.")
+PRIVACY_NOTE = "Your text stays on this device: nothing is sent to the internet or stored."
 DRAFT_NOTICE = "⚠ Machine draft: review before use."
 STALE_NOTE = "*Text changed: press Translate to update.*"
 INPUT_PLACEHOLDER = "Type or paste text…  (Ctrl+Enter to translate)"
@@ -364,15 +358,13 @@ def build_ui(service: TranslationService) -> gr.Blocks:
         # Reading order: model → languages → type → Translate → read the result → examples.
         with gr.Row(elem_id="header-row"):
             with gr.Column(scale=4, min_width=0, elem_id="header-left"):
-                gr.Markdown(f"# {TITLE}", elem_id="app-title")
+                gr.Markdown(f"# {TITLE}\n{INSTRUCTIONS}  \n{PRIVACY_NOTE}", elem_id="app-title")
                 # The model name is shown once, under the translation (meta line), where it
                 # records which model produced that result.
                 with gr.Row(elem_id="engine-row"):
                     engine = gr.Radio(engine_choices(engines), value=default_engine,
                                       label="Engine", show_label=False, container=False,
                                       elem_id="engine-seg")
-            with gr.Column(scale=1, min_width=0):
-                gr.HTML(BADGE_HTML, padding=False, container=False, elem_id="offline-badge")
 
         with gr.Row(elem_id="panel", equal_height=True):
             with gr.Column(scale=1, min_width=0, elem_id="src-col"):

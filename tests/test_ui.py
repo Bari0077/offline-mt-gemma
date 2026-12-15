@@ -190,12 +190,13 @@ def test_build_ui_with_fake(service: FakeTranslationService) -> None:
     config = str(demo.get_config_file())
     assert ui.DRAFT_NOTICE in config and ui.PRIVACY_NOTE in config
     assert "Machine draft: review before use" in ui.DRAFT_NOTICE
+    assert "press **Translate**" in config
+    assert config.count(ui.PRIVACY_NOTE) == 1           # privacy note once: under the title
     assert config.count("Gemma 3 270M + LoRA") == 1     # model name once: the line below the notice
 
 
-def test_gradio_footer_is_hidden_and_badge_is_inline() -> None:
+def test_gradio_footer_is_hidden() -> None:
     assert "footer { display: none !important; }" in ui.UI_CSS
-    assert "<svg" in ui.BADGE_HTML and "<img" not in ui.BADGE_HTML
 
 
 def test_copy_runs_in_the_browser_only() -> None:
