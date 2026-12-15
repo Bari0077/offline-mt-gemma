@@ -144,6 +144,16 @@ class LocalTranslationService:
         return TranslationResult(translation, engine_id, self.model_version(engine_id, source, target),
                                  latency_ms)
 
+    def count_segments(self, text: str, source: str, target: str,
+                       engine: str = EngineId.GEMMA) -> int:
+        """Segments this text is sent as (no translation; may load a Marian direction)."""
+        clean = validate_request(text, source, target, engine)
+        segment_engine = self._engines[EngineId(engine)]
+        with self._lock:
+            lines = segmenter.plan(clean, self.max_segment_tokens,
+                                   lambda s: segment_engine.length(s, source, target))
+        return sum(1 for s in segmenter.segments(lines) if segmenter.has_letters(s))
+
     def _translate(self, engine: SegmentEngine, text: str, src: str, tgt: str,
                    stats: dict[str, int]) -> str:
         def length(segment: str) -> int:

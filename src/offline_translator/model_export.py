@@ -340,6 +340,8 @@ def build_gemma(tmp: Path, snapshot: Snapshot, adapter_dir: Path) -> str:
     dtype = _float32_only(merged, GEMMA_DIR)
     merged.save_pretrained(tmp)
     AutoTokenizer.from_pretrained(MODEL_ID, **local).save_pretrained(tmp)   # base tokenizer, as M2
+    del base, merged
+    gc.collect()
     return dtype
 
 
@@ -354,6 +356,8 @@ def build_marian(tmp: Path, snapshot: Snapshot) -> str:
     dtype = _float32_only(model, snapshot.repo_id)
     model.save_pretrained(tmp)
     tokenizer.save_pretrained(tmp)
+    del model, tokenizer
+    gc.collect()
     return dtype
 
 
@@ -371,7 +375,6 @@ def export_one(name: str, models_dir: Path, manifest: dict[str, Any], snapshot: 
     tmp.mkdir(parents=True)
     log(f"{name}: building from {snapshot.repo_id}@{snapshot.revision} ({snapshot.weights_file})")
     dtype = build(tmp)
-    gc.collect()
     bad = personal_paths_in_folder(tmp)
     if bad:
         shutil.rmtree(tmp)
@@ -513,8 +516,6 @@ def _check_pair(report: VerifyReport, label: str, orig: tuple[Any, Any, Any],
 
 def verify(models_dir: Path = MODELS_DIR, adapter_dir: Path = ADAPTER_DIR) -> VerifyReport:
     """Exported models against the originals on CPU in fp32: outputs, settings, weights, hashes."""
-    from offline_translator.engines import GemmaEngine, MarianEngine
-
     report = VerifyReport(lines=[])
     manifest = load_manifest(models_dir)
     expected = [GEMMA_DIR, *(f"opus-mt-{pair}" for pair in MARIAN_PAIRS)]
@@ -530,6 +531,8 @@ def verify(models_dir: Path = MODELS_DIR, adapter_dir: Path = ADAPTER_DIR) -> Ve
             report.info(f"{name}: files match manifest ({entry['model_version']})")
 
     check_adapter(adapter_dir)
+    from offline_translator.engines import GemmaEngine, MarianEngine   # loads torch
+
     orig = GemmaEngine(MODEL_ID, adapter=str(adapter_dir), device="cpu")
     exported = GemmaEngine(str(models_dir / GEMMA_DIR), device="cpu")
     same, total = _check_pair(report, "gemma", (orig, orig.model, orig.tokenizer),
