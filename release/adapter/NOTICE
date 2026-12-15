@@ -1,0 +1,14 @@
+Gemma 3 270M + LoRA adapter (offline-translator, Milestone 3)
+
+This adapter is a Model Derivative of Gemma: a LoRA fine-tune of google/gemma-3-270m-it for
+translation between English, Spanish and French (en-es, es-en, en-fr, fr-en).
+It is a modified derivative of Gemma; the files in this folder were modified by the
+offline-translator team (LoRA training on top of the original Gemma weights).
+
+Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms
+
+Use of this adapter, alone or merged into Gemma, is subject to the use restrictions in Section 3.2
+of the Gemma Terms of Use, including the Gemma Prohibited Use Policy referenced there.
+
+Files: adapter_config.json, adapter_model.safetensors
+Base model: google/gemma-3-270m-it
