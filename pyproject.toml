@@ -17,7 +17,7 @@ dependencies = [
     "sacrebleu>=2.6.0",
     "sacremoses>=0.2.0",
     "sentencepiece>=0.2.2",
-    "torch>=2.14.1",
+    "torch>=2.14.1,<2.15",
     "transformers>=5.20.2",
     "trl>=1.16.0",
 ]
@@ -35,6 +35,33 @@ dev = [
     "pytest>=9.2.0",
     "scipy>=1.18.1",
     "statsmodels>=0.15.0",
+]
+# Milestone 3 app (FastAPI + Gradio UI + inference); the Docker image installs this group.
+serve = [
+    "accelerate>=1.15.0",
+    "fastapi>=0.153.0",
+    "gradio>=6",
+    "httpx>=0.28",
+    "peft>=0.21.2",
+    "sacremoses>=0.2.0",
+    "sentencepiece>=0.2.2",
+    "torch>=2.14.1,<2.15",
+    "transformers>=5.20.2",
+    "uvicorn>=0.54.0",
+]
+
+[tool.uv]
+default-groups = ["dev", "serve"]
+
+# CPU-only PyTorch on Linux (Docker image); macOS and Windows keep the PyPI wheels.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
 ]
 
 [tool.pytest.ini_options]

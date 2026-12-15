@@ -1,8 +1,10 @@
 # CLAUDE.md
 
 Offline MT system: **Gemma 3 270M + LoRA** (`google/gemma-3-270m-it`), one model for en→es, es→en, en→fr, fr→en.
-Current work: Milestone 2, a Design of Experiments on branch `m2-doe`.
-The spec is `docs/M2_PLAN.md` (rationale: `docs/SE4DL_M2_Plan.pdf`, local only, never commit it).
+Current work: **Milestone 3** (UI + Docker) on branch `m3`; see "Milestone 3" below.
+Milestone 2 (done): a Design of Experiments on branch `m2-doe`; spec `docs/M2_PLAN.md`
+(rationale: `docs/SE4DL_M2_Plan.pdf`, local only, never commit it).
+"The user" in this file means whichever team member runs the session (Baran, Vuslat or Hugo).
 
 ## Jobs: never start them
 **YOU NEVER START TRAINING, EVALUATION, SMOKE TESTS OR ANY OTHER JOB THAT LOADS A MODEL OR TAKES MORE THAN A FEW MINUTES.**
@@ -21,7 +23,8 @@ exact `git add` and `git commit -m` commands in the COMPACT REPORT instead.
 
 ## Hard rules
 - Use `uv` for everything (`uv run ...`, `uv add ...`, `uv add --dev ...`). `uv.lock` is the source of truth.
-- Hardware: MacBook Pro M3 Pro, PyTorch **MPS**, **fp32**.
+- Hardware: M2 (training, DoE, evaluation): MacBook Pro M3 Pro, PyTorch **MPS**, **fp32**.
+  M3 app: **CPU**, **fp32** (also inside Docker).
 - **Never read, load or evaluate FLORES+ devtest** unless the user explicitly asks. The DoE uses FLORES+ **dev** only,
   loaded via `data_files=` with the dev files only (`dev/{code}.jsonl`). DoE modules and `src/offline_translator/`
   must not contain the string `devtest`, except `src/offline_translator/devtest_eval.py` and `scripts/eval_devtest.py`
@@ -29,6 +32,7 @@ exact `git add` and `git commit -m` commands in the COMPACT REPORT instead.
 - Never run M1 cleaning again (`scripts/prepare_data.py` reads devtest for decontamination).
 - Never commit weights, `runs/`, `data/`, `mlflow.db`/MLflow artifacts, per-sentence FLORES outputs (licence)
   or `docs/SE4DL_M2_Plan.pdf`. Results CSVs and aggregate scores are fine.
+  One exception: `release/adapter/*.safetensors`, the final LoRA adapter shipped for M3, is committed.
 - Names: "Gemma 3 270M + LoRA", "OPUS-MT Marian", "TranslateGemma 4B".
 - Python 3.12: type hints, small modules, dataclasses for config, pytest tests for new logic.
 - Do not change training/eval behaviour or CLI defaults of the M1 scripts (`scripts/train.py`, `scripts/run_eval.py`,
@@ -37,6 +41,32 @@ exact `git add` and `git commit -m` commands in the COMPACT REPORT instead.
 - Do not change code while the experiment runs (after `git tag m2-doe-v1`) unless the user asks.
 - If a bug is found after `m2-doe-v1`: fix it, create a new tag, and re-run every affected run.
   Never mix code versions inside one experiment.
+
+## Milestone 3: UI + Docker
+- Goal: a simple UI for the translator and a Docker image that runs it on other computers.
+- Presentation and demo: **Thursday 17 December 2026**. Test machines: our 3 Macs (arm64) and one external
+  Windows or Ubuntu PC (probably amd64). The image must work on `linux/arm64` and `linux/amd64`.
+- Branches: `m3` (integration, merged by Baran), `m3-engines`, `m3-ui`, `m3-docker`.
+- App package `src/offline_translator/app/`:
+  - `contract.py`: shared contract (limits, engine ids, error codes, `TranslationService` Protocol,
+    `validate_request`). Every service calls `validate_request` and translates the text it returns.
+  - `fake.py`: `FakeTranslationService`, no model. `main.py`: `create_app()` factory, `GET /health`,
+    Gradio UI mounted at `/`. All API routes are registered before the Gradio mount.
+  - `service.py` (to come): `LocalTranslationService.from_env()`, the real engines.
+- Run with the fake (no model): `APP_FAKE_ENGINE=1 uv run uvicorn --factory offline_translator.app.main:create_app --port 7860`.
+- Dependencies: group `serve` (default group); Linux installs CPU-only PyTorch from the `pytorch-cpu` index.
+- Offline: no CDN, no Google Fonts, no analytics (FastAPI docs/redoc off, system fonts, analytics disabled).
+
+### File ownership
+| Owner | Files |
+|---|---|
+| Baran | `app/contract.py`, `app/fake.py`, `app/main.py`, `app/service.py`, `app/api.py`, `app/engines.py`, `app/__init__.py`, `scripts/export_models.py`, `scripts/benchmark_latency.py`, `release/adapter/`, `tests/test_app_contract.py`, `pyproject.toml`, `uv.lock`, `.gitignore`, `CLAUDE.md` |
+| Vuslat | `app/ui.py`, `app/examples.py`, `tests/test_ui.py` |
+| Hugo | `Dockerfile`, `.dockerignore`, `scripts/docker/`, `README.md`, `release/licences/` |
+
+(`app/` = `src/offline_translator/app/`.) Files not listed belong to Baran.
+**Never edit a file owned by someone other than the user of this session.** Write the needed change as a request
+under DECISIONS NEEDED FROM ME in the COMPACT REPORT instead.
 
 ## Workflow
 - Work in the stages agreed with the user; stop after each stage, show the diff and wait for approval.

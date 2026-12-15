@@ -56,3 +56,10 @@ results/devtest/hyps/
 docs/SE4DL_M2_Plan.pdf
 # Logs of long runs (tmux)
 logs/
+
+# Milestone 3: exported models, Docker image exports
+models/
+image-export/
+*.tar
+# ...but the final LoRA adapter is shipped with the repo (must stay after every *.safetensors rule)
+!release/adapter/*.safetensors
