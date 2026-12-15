@@ -52,8 +52,13 @@ exact `git add` and `git commit -m` commands in the COMPACT REPORT instead.
     `validate_request`). Every service calls `validate_request` and translates the text it returns.
   - `fake.py`: `FakeTranslationService`, no model. `main.py`: `create_app()` factory, `GET /health`,
     Gradio UI mounted at `/`. All API routes are registered before the Gradio mount.
-  - `service.py` (to come): `LocalTranslationService.from_env()`, the real engines.
+  - `service.py`: `LocalTranslationService.from_env()`, the real engines from `MODELS_DIR` (default `./models`,
+    written by `scripts/export_models.py`), CPU, fp32, one lock around inference.
+  - `segmenter.py`: one sentence per segment, lines/list markers kept, PDF line joins, long-sentence split.
+  - `engines.py`: adapters (token length, checked translation). `api.py`: `/v1/engines`, `/v1/translate`,
+    errors `{code, message}` that never contain user text.
 - Run with the fake (no model): `APP_FAKE_ENGINE=1 uv run uvicorn --factory offline_translator.app.main:create_app --port 7860`.
+- Run with the real models: `uv run uvicorn --factory offline_translator.app.main:create_app --port 7860`.
 - Dependencies: group `serve` (default group); Linux installs CPU-only PyTorch from the `pytorch-cpu` index.
 - Offline: no CDN, no Google Fonts, no analytics (FastAPI docs/redoc off, system fonts, analytics disabled).
 

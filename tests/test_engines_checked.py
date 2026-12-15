@@ -156,6 +156,12 @@ def test_marian_local_dir_and_keep_loaded(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert loads[1] == ("model", str(tmp_path / "opus-mt-en-es"), {"local_files_only": True})
 
 
+def test_marian_tokenizer_for_loads_direction(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, loads = marian_engine(monkeypatch)
+    assert isinstance(engine.tokenizer_for("fr", "en"), FakeTokenizer)
+    assert loads[0][1] == "Helsinki-NLP/opus-mt-fr-en"
+
+
 def test_marian_missing_local_folder_names_it(monkeypatch: pytest.MonkeyPatch,
                                               tmp_path: Path) -> None:
     engine, loads = marian_engine(monkeypatch, model_dir=tmp_path)
@@ -172,7 +178,8 @@ def old_engines() -> types.ModuleType:
         source = subprocess.run(["git", "show", f"{PRE_STAGE_A}:src/offline_translator/engines.py"],
                                 cwd=REPO, capture_output=True, check=True, text=True).stdout
     except (OSError, subprocess.CalledProcessError):
-        pytest.skip("git history not available")
+        pytest.skip(f"git or commit {PRE_STAGE_A} not available (e.g. code handed in as a ZIP); "
+                    "cannot compare with engines.py before Stage A")
     module = types.ModuleType("engines_pre_stage_a")
     exec(compile(source, "engines_pre_stage_a.py", "exec"), module.__dict__)
     return module

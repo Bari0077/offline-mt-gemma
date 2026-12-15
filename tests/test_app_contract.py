@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
-import importlib.util
 from types import ModuleType
 
 import pytest
@@ -151,10 +150,9 @@ def test_env_selects_fake(main: ModuleType, monkeypatch: pytest.MonkeyPatch) -> 
     assert isinstance(main.service_from_env(), FakeTranslationService)
 
 
-def test_missing_real_service_is_a_clear_error(main: ModuleType,
-                                               monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_models_dir_is_a_clear_error(main: ModuleType, monkeypatch: pytest.MonkeyPatch,
+                                             tmp_path) -> None:
     monkeypatch.delenv("APP_FAKE_ENGINE", raising=False)
-    if importlib.util.find_spec(main.SERVICE_MODULE) is not None:
-        pytest.skip("app/service.py exists; covered by its own tests")
-    with pytest.raises(RuntimeError, match="APP_FAKE_ENGINE=1"):
+    monkeypatch.setenv("MODELS_DIR", str(tmp_path / "no-models"))
+    with pytest.raises(RuntimeError, match="Models folder not found: .*no-models"):
         main.service_from_env()

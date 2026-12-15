@@ -125,6 +125,10 @@ class MarianEngine:
                 self._loaded = {name: (tok, model)}
         return self._loaded[name]
 
+    def tokenizer_for(self, src: str, tgt: str) -> Any:
+        """The tokenizer of one direction (loads that direction if needed)."""
+        return self._get(src, tgt)[0]
+
     @torch.inference_mode()
     def translate_checked(self, texts: list[str], src: str, tgt: str,
                           batch_size: int = 16) -> list[Generated]:
