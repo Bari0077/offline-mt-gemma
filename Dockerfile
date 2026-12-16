@@ -22,8 +22,8 @@ RUN useradd --create-home --uid 10001 app
 WORKDIR /app
 
 COPY --from=build /app/.venv /app/.venv
-COPY src/ /app/src/
-COPY models/ /app/models/
+COPY --chmod=a+rX src/ /app/src/
+COPY --chmod=a+rX models/ /app/models/
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONPATH=/app/src \
