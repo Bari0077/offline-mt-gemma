@@ -13,6 +13,8 @@ docker run --rm --name translator -p 127.0.0.1:7860:7860 ghcr.io/hugoaslund/offl
 
 Open http://127.0.0.1:7860. The first pull needs internet; after that it works offline. The REST API is `POST /v1/translate` (request format in `src/offline_translator/app/contract.py`).
 
+To rebuild the image from source, first create the `models/` folder with `scripts/export_models.py` (usage is in the docstring at the top of the script). It reads the Gemma and OPUS-MT models from the local Hugging Face cache and the final LoRA adapter. The `Dockerfile` then copies that folder into the image.
+
 ## Repository
 
 - `src/` – translation engines, service, API and web interface
